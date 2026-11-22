@@ -778,7 +778,9 @@ function OperationEditor({
                 className="text-muted-foreground text-xs sm:col-span-12"
                 data-param-auto={i}
               >
-                {t('params.autoUuid')}
+                {p.auto === 'contact_phone'
+                  ? t('params.autoContactPhone')
+                  : t('params.autoUuid')}
               </p>
             ) : null}
           </div>

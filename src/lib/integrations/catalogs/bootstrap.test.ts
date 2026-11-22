@@ -9,6 +9,7 @@ import {
   stableStringify,
   type CatalogStore,
 } from '../../../../scripts/integrations-bootstrap-catalog.ts';
+import { CABBITY_ERP_CATALOG } from './cabbity-erp';
 import { CABBITY_HEALTH_CATALOG } from './cabbity-health';
 import type {
   CatalogIntegration,
@@ -235,12 +236,13 @@ describe('stableStringify', () => {
 describe('resolveCatalog (R7)', () => {
   it('returns the registered definition', () => {
     expect(resolveCatalog('cabbity-health')).toBe(CABBITY_HEALTH_CATALOG);
+    expect(resolveCatalog('cabbity-erp')).toBe(CABBITY_ERP_CATALOG);
   });
 
   it.each([undefined, '', 'nope', 'constructor', '__proto__'])(
     '%s → an error listing the valid slugs',
     (slug) => {
-      expect(() => resolveCatalog(slug)).toThrow(/Valid slugs: cabbity-health/);
+      expect(() => resolveCatalog(slug)).toThrow(/Valid slugs: cabbity-erp, cabbity-health/);
     }
   );
 });
@@ -257,7 +259,12 @@ describe('catalog files are runnable by Node and carry no key (R8)', () => {
 
   it('there are definition files to check', () => {
     expect(files.sort()).toEqual(
-      expect.arrayContaining(['cabbity-health.ts', 'definition.ts', 'index.ts'])
+      expect.arrayContaining([
+        'cabbity-erp.ts',
+        'cabbity-health.ts',
+        'definition.ts',
+        'index.ts',
+      ])
     );
   });
 

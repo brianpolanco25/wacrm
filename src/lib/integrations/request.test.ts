@@ -5,6 +5,7 @@ import {
   buildIntegrationRequest,
   callerParams,
   encodePathValue,
+  isWithinBase,
   validateCallParams,
   withAuthHeader,
 } from './request';
@@ -505,5 +506,55 @@ describe('validateCallParams with normalize: compact (n13.8, A1)', () => {
     );
     if ('blocked' in built) throw new Error('blocked');
     expect(JSON.parse(built.body!)).toEqual({ document_number: '00112345678' });
+  });
+});
+
+describe('contact_phone header (#1712, R7, R9)', () => {
+  const PHONE: OperationParam = {
+    name: 'X-WhatsApp-Number',
+    in: 'header',
+    type: 'string',
+    required: true,
+    description: 'x',
+    auto: 'contact_phone',
+  };
+  const params = [PHONE, P({ name: 'texto', required: true })];
+  const integration = { base_url: 'https://erp.example.com/api/v1' };
+  const op = { method: 'GET' as const, path: '/assistant/contacts', params };
+
+  it('the header carries the phone', () => {
+    const r = buildIntegrationRequest(
+      integration,
+      op,
+      { texto: 'a' },
+      {
+        contactPhone: '18095551234',
+      }
+    );
+    expect('headers' in r && r.headers['X-WhatsApp-Number']).toBe(
+      '18095551234'
+    );
+  });
+
+  it('callerParams hides it and a caller-sent value is unknown', () => {
+    expect(callerParams(params).map((p) => p.name)).toEqual(['texto']);
+    expect(
+      validateCallParams(params, { texto: 'a', 'X-WhatsApp-Number': '1' })
+    ).toEqual({ ok: false, problem: 'unknown', param: 'X-WhatsApp-Number' });
+  });
+});
+
+describe('isWithinBase (#1712, R13)', () => {
+  const BASE = 'https://erp.example.com/api/v1';
+  it.each([
+    [`${BASE}/assistant/invoices/9/pdf`, true],
+    ['https://other.example.com/api/v1/x', false],
+    ['https://erp.example.com:8443/api/v1/x', false],
+    ['http://erp.example.com/api/v1/x', false],
+    ['https://erp.example.com/api/v2/x', false],
+    ['https://erp.example.com/api/v1x/x', false],
+    ['not a url', false],
+  ])('%s → %s', (url, expected) => {
+    expect(isWithinBase(BASE, url)).toBe(expected);
   });
 });

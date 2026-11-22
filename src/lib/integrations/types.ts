@@ -13,7 +13,7 @@ export type AuthScheme = 'bearer' | 'header';
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type ParamLocation = 'path' | 'query' | 'body' | 'header';
 /** n13.5 (D2): cómo genera el ejecutor el valor de una cabecera. */
-export type ParamAuto = 'uuid';
+export type ParamAuto = 'uuid' | 'contact_phone';
 /**
  * n13.8: limpieza que hace el ejecutor sobre un valor de texto antes de
  * validarlo y enviarlo. `compact` quita guiones, espacios y puntos
@@ -37,7 +37,10 @@ export const PARAM_LOCATIONS: readonly ParamLocation[] = [
   'body',
   'header',
 ];
-export const PARAM_AUTOS: readonly ParamAuto[] = ['uuid'];
+export const PARAM_AUTOS: readonly ParamAuto[] = [
+  'uuid',
+  'contact_phone',
+];
 export const PARAM_NORMALIZES: readonly ParamNormalize[] = ['compact'];
 export const PARAM_TYPES: readonly ParamType[] = [
   'string',
@@ -74,6 +77,12 @@ export interface OperationAiPolicy {
    * de `op`. Ver `src/lib/ai/tools/ids.ts`.
    */
   ids?: Record<string, string[]>;
+  /**
+   * #1712: la respuesta es un archivo. Rutas con punto dentro de la
+   * respuesta; tras un 2xx el bucle de IA descarga `url` con la credencial
+   * y lo envía a la conversación como documento.
+   */
+  delivers_document?: { url: string; filename: string; caption?: string };
 }
 
 export interface OperationParam {

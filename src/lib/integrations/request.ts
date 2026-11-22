@@ -65,6 +65,8 @@ export function callerParams(params: OperationParam[]): OperationParam[] {
 export interface BuildOptions {
   /** Generador de las cabeceras `auto: 'uuid'`. Tests: inyectado. */
   uuid?: () => string;
+  /** #1712: teléfono (solo dígitos) para las cabeceras `auto: 'contact_phone'`. */
+  contactPhone?: string;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -365,6 +367,13 @@ export function buildIntegrationRequest(
     if (param.in === 'header' && param.auto === 'uuid') {
       headers[param.name] = uuid();
     }
+    if (
+      param.in === 'header' &&
+      param.auto === 'contact_phone' &&
+      options.contactPhone
+    ) {
+      headers[param.name] = options.contactPhone;
+    }
   }
 
   return {
@@ -373,6 +382,21 @@ export function buildIntegrationRequest(
     headers,
     body: hasBody ? JSON.stringify(body) : undefined,
   };
+}
+
+/** #1712: ¿`url` está en el origen de `baseUrl` y bajo su prefijo de ruta? */
+export function isWithinBase(baseUrl: string, url: string): boolean {
+  try {
+    const base = new URL(baseUrl);
+    const target = new URL(url);
+    if (target.origin !== base.origin) return false;
+    const prefix = base.pathname.replace(/\/+$/, '');
+    return (
+      target.pathname === prefix || target.pathname.startsWith(`${prefix}/`)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Cabecera de autenticación de la cuenta: `[nombre, valor]`. */

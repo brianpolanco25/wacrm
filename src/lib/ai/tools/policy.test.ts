@@ -116,3 +116,32 @@ describe('policyProblem / sanitizePolicy (R23, R26)', () => {
     expect(groundsSchedule(null)).toBe(false);
   });
 });
+
+describe('delivers_document (#1712, R11)', () => {
+  const D = { url: 'data.archivo_url', filename: 'data.nombre_archivo' };
+
+  it('keeps a valid shape, with and without caption', () => {
+    expect(policyProblem({ delivers_document: D })).toBeNull();
+    const full = { ...D, caption: 'data.leyenda' };
+    expect(sanitizePolicy({ delivers_document: full })).toEqual({
+      delivers_document: full,
+    });
+  });
+
+  it('a policy with only delivers_document is not reduced to null', () => {
+    expect(sanitizePolicy({ delivers_document: D })).not.toBeNull();
+  });
+
+  it.each([
+    ['empty url', { ...D, url: '' }],
+    ['numeric filename', { ...D, filename: 5 }],
+    ['an extra key', { ...D, extra: 'x' }],
+    ['missing filename', { url: 'data.u' }],
+    ['not an object', 'data.u'],
+  ])('rejects %s', (_label, value) => {
+    expect(policyProblem({ delivers_document: value })).toMatch(
+      /delivers_document/
+    );
+    expect(sanitizePolicy({ delivers_document: value })).toBeNull();
+  });
+});

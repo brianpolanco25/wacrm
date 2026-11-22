@@ -26,6 +26,7 @@ import {
 import { decrypt } from '@/lib/whatsapp/encryption';
 
 import {
+  performIntegrationDownload,
   performIntegrationRequest,
   type HttpOutcome,
   type IntegrationHttpDeps,
@@ -33,6 +34,7 @@ import {
 import {
   authHeader,
   buildIntegrationRequest,
+  isWithinBase,
   validateCallParams,
   withAuthHeader,
 } from './request';
@@ -151,6 +153,39 @@ async function loadActivation(
 }
 
 /**
+ * #1712: teléfono del contacto de la conversación, solo dígitos. `undefined`
+ * si no hay conversación, no es de la cuenta, no hay teléfono o no queda en
+ * 8–15 dígitos. Filtra por `account_id` en conversación y contacto.
+ */
+async function loadContactPhone(
+  db: SupabaseClient,
+  accountId: string,
+  conversationId?: string | null
+): Promise<string | undefined> {
+  if (!conversationId) return undefined;
+  const { data: conv, error: convError } = await db
+    .from('conversations')
+    .select('contact_id')
+    .eq('id', conversationId)
+    .eq('account_id', accountId)
+    .maybeSingle();
+  if (convError) throw convError;
+  const contactId = (conv as { contact_id?: string | null } | null)?.contact_id;
+  if (!contactId) return undefined;
+  const { data: contact, error: contactError } = await db
+    .from('contacts')
+    .select('phone')
+    .eq('id', contactId)
+    .eq('account_id', accountId)
+    .maybeSingle();
+  if (contactError) throw contactError;
+  const phone = String(
+    (contact as { phone?: string | null } | null)?.phone ?? ''
+  ).replace(/\D/g, '');
+  return /^\d{8,15}$/.test(phone) ? phone : undefined;
+}
+
+/**
  * Ejecuta una operación del catálogo para una cuenta. Nunca lanza: todo
  * fallo es `{ ok: false, outcome }` y queda en `integration_calls`
  * (salvo una integración que no existe, que no tiene id que registrar).
@@ -258,11 +293,23 @@ export async function executeIntegrationOperation(
     const check = validateCallParams(params, input.params);
     if (!check.ok) return finish('invalid_params', null, elapsed());
 
+    // #1712: not_enabled y no invalid_params (su hint invita al modelo a
+    // reintentar): sin número no hay petición.
+    let contactPhone: string | undefined;
+    if (params.some((p) => p.auto === 'contact_phone')) {
+      contactPhone = await loadContactPhone(
+        db,
+        input.accountId,
+        input.conversationId
+      );
+      if (!contactPhone) return finish('not_enabled', null, elapsed());
+    }
+
     const built = buildIntegrationRequest(
       integration,
       { method: operation.method, path: operation.path, params },
       check.values,
-      { uuid: deps.uuid }
+      { uuid: deps.uuid, contactPhone }
     );
     if ('blocked' in built) return finish('blocked', null, elapsed());
 
@@ -288,6 +335,133 @@ export async function executeIntegrationOperation(
     console.error('[integrations] the call failed unexpectedly');
     return finish('error', null, elapsed());
   }
+}
+
+/**
+ * #1712: descarga el archivo que una operación con `delivers_document`
+ * devolvió por URL, con la credencial y las cabeceras `auto` de la
+ * operación. `url` debe estar en el origen y bajo el prefijo de `base_url`
+ * (la credencial no sale del ERP) y se comprueba ANTES de cualquier red.
+ * Registra una fila en `integration_calls`. Nunca lanza.
+ */
+export async function fetchOperationDocument(
+  db: SupabaseClient,
+  input: {
+    accountId: string;
+    integrationSlug: string;
+    operationKey: string;
+    url: string;
+    conversationId?: string | null;
+  },
+  deps: ExecuteDeps = {}
+): Promise<{ ok: true; bytes: Uint8Array; mimeType: string } | { ok: false }> {
+  const now = deps.now ?? Date.now;
+  const started = now();
+  let integrationId: string | null = null;
+  let outcome: IntegrationCallOutcome = 'error';
+  let status: number | null = null;
+  let bytes: Uint8Array | null = null;
+  try {
+    const { data: integ, error: integError } = await db
+      .from('integrations')
+      .select(INTEGRATION_LOOKUP)
+      .eq('slug', input.integrationSlug)
+      .maybeSingle();
+    if (integError) throw integError;
+    if (!integ) return { ok: false };
+    const integration = integ as IntegrationLookup;
+    integrationId = integration.id;
+    outcome = 'not_enabled';
+    if (!integration.is_active) return { ok: false };
+
+    const activation = await loadActivation(
+      db,
+      input.accountId,
+      integration.id
+    );
+    if (!activation?.is_enabled || !activation.credential) return { ok: false };
+
+    const { data: op, error: opError } = await db
+      .from('integration_operations')
+      .select('key, method, path, params, is_active')
+      .eq('integration_id', integration.id)
+      .eq('key', input.operationKey)
+      .maybeSingle();
+    if (opError) throw opError;
+    const operation = op as OperationLookup | null;
+    if (!operation || !operation.is_active) return { ok: false };
+
+    const entitlements = await (deps.entitlements ?? getEntitlements)(
+      input.accountId
+    );
+    if (!hasFeature(entitlements, 'integrations')) return { ok: false };
+
+    outcome = 'blocked';
+    if (!isWithinBase(integration.base_url, input.url)) return { ok: false };
+
+    const params = operation.params ?? [];
+    let contactPhone: string | undefined;
+    if (params.some((p) => p.auto === 'contact_phone')) {
+      outcome = 'not_enabled';
+      contactPhone = await loadContactPhone(
+        db,
+        input.accountId,
+        input.conversationId
+      );
+      if (!contactPhone) return { ok: false };
+    }
+    // Mismas cabeceras `auto` que la operación; sin parámetros de llamador.
+    const built = buildIntegrationRequest(
+      integration,
+      {
+        method: 'GET',
+        path: '/',
+        params: params.filter((p) => p.in === 'header'),
+      },
+      {},
+      { uuid: deps.uuid, contactPhone }
+    );
+    if ('blocked' in built) return { ok: false };
+
+    const [name, value] = authHeader(
+      integration.auth_scheme,
+      integration.auth_header_name,
+      decrypt(activation.credential)
+    );
+    const res = await performIntegrationDownload(
+      input.accountId,
+      {
+        url: input.url,
+        headers: withAuthHeader(
+          { ...built.headers, Accept: 'application/pdf' },
+          name,
+          value
+        ),
+      },
+      deps
+    );
+    status = res.ok ? 200 : res.status;
+    outcome = res.ok ? 'ok' : res.outcome;
+    if (res.ok) bytes = res.bytes;
+  } catch {
+    console.error('[integrations] the document download failed unexpectedly');
+    outcome = 'error';
+  }
+  if (integrationId) {
+    await recordIntegrationCall(db, {
+      accountId: input.accountId,
+      integrationId,
+      operationKey: input.operationKey,
+      source: 'ai',
+      outcome,
+      statusCode: status,
+      latencyMs: Math.max(0, Math.round(now() - started)),
+      conversationId: input.conversationId,
+    });
+  }
+  return bytes
+    ? { ok: true, bytes, mimeType: 'application/pdf' }
+    : { ok: false };
 }
 
 /** R18: resultado HTTP → estado de la prueba. */

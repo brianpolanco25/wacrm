@@ -217,7 +217,7 @@ const WHATSAPP_CRON_PATHS: ReadonlySet<string> = new Set([
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|ejemplos/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
     // Every API path, including one whose last segment looks like an
     // image: the pattern above skips those for static assets, and a
     // mutating API request that skipped the middleware would reach the

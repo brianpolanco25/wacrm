@@ -704,3 +704,79 @@ describe('generateReply with tools', () => {
     expect(body).not.toHaveProperty('tools');
   });
 });
+
+// #1712 (R12, R15): una operación con `delivers_document`.
+describe('runToolLoop: delivers_document', () => {
+  const docTool: AiTool = {
+    ...tool('pdf'),
+    policy: {
+      delivers_document: { url: 'data.archivo_url', filename: 'data.nombre' },
+    },
+  };
+  const docSet: AiToolset = { ...toolset, tools: [docTool] };
+  const exec = () =>
+    vi.fn(async () => ({
+      ok: true as const,
+      status: 200,
+      data: { data: { archivo_url: 'https://erp/x.pdf', nombre: 'f.pdf' } },
+      latencyMs: 1,
+    }));
+
+  async function go(
+    over: { mode?: 'auto_reply' | 'draft'; conversationId?: string | null },
+    deliver: ReturnType<typeof vi.fn>
+  ) {
+    const { fn, seen } = scripted([
+      round([call('c1', 'health__pdf')]),
+      round([], 'Listo'),
+    ]);
+    await runToolLoop(
+      {
+        config: config(),
+        systemPrompt: 'SYS',
+        messages: [{ role: 'user', content: 'hi' }],
+        toolset: docSet,
+        db,
+        accountId: ACCOUNT,
+        ...over,
+      },
+      {
+        callProvider: fn,
+        execute: exec() as never,
+        deliverDocument: deliver as never,
+      }
+    );
+    return seen[1].steps[0].results[0];
+  }
+
+  it('auto_reply + conversation: the model gets only the confirmation, not the URL', async () => {
+    const deliver = vi.fn(async () => ({
+      ok: true as const,
+      filename: 'f.pdf',
+    }));
+    const r = await go({ mode: 'auto_reply', conversationId: 'c-1' }, deliver);
+    expect(r.isError).toBe(false);
+    expect(r.payload.data).toEqual({
+      documento_enviado: true,
+      nombre_archivo: 'f.pdf',
+    });
+    expect(JSON.stringify(r.payload)).not.toContain('archivo_url');
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['draft mode', { mode: 'draft' as const, conversationId: 'c-1' }],
+    ['no conversation', { mode: 'auto_reply' as const, conversationId: null }],
+  ])('%s: document_not_sent and no delivery', async (_l, over) => {
+    const deliver = vi.fn();
+    const r = await go(over, deliver);
+    expect(r.payload.outcome).toBe('document_not_sent');
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('a failed delivery is document_not_sent', async () => {
+    const deliver = vi.fn(async () => ({ ok: false as const }));
+    const r = await go({ mode: 'auto_reply', conversationId: 'c-1' }, deliver);
+    expect(r.payload.outcome).toBe('document_not_sent');
+  });
+});

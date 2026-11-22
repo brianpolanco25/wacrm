@@ -2952,7 +2952,8 @@
         "in_query": "Query",
         "in_body": "Body",
         "in_header": "Header (generated)",
-        "autoUuid": "The CRM generates a new UUID for every call. Flows and the AI never see or send it."
+        "autoUuid": "The CRM generates a new UUID for every call. Flows and the AI never see or send it.",
+        "autoContactPhone": "The CRM fills in the phone number of the conversation's contact. Flows and the AI never see or send it."
       },
       "outputs": {
         "name": "Name",

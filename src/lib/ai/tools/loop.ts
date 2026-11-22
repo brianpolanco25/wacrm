@@ -63,6 +63,7 @@ import {
 import { invalidateLiveCache } from './live';
 import { isValidTimeZone, todayInZone } from './local-time';
 import { checkRequiresPrior, groundsSchedule } from './policy';
+import { deliverToolDocument } from './deliver-document';
 import { errorPayload, policyPayload, toolResultPayload } from './result';
 import { fixWeekdays } from './weekday-fix';
 import {
@@ -103,6 +104,8 @@ export interface ToolLoopDeps {
   execute?: typeof executeIntegrationOperation;
   /** n13.7 R28: inyectable en tests. */
   loadEvidence?: typeof loadPriorEvidence;
+  /** #1712: inyectable en tests. */
+  deliverDocument?: typeof deliverToolDocument;
   /** n13.7 R13: inyectable en tests. */
   invalidate?: typeof invalidateLiveCache;
   callProvider?: (
@@ -179,6 +182,7 @@ export async function runToolLoop(
 ): Promise<ToolLoopResult> {
   const now = deps.now ?? Date.now;
   const execute = deps.execute ?? executeIntegrationOperation;
+  const deliverDocument = deps.deliverDocument ?? deliverToolDocument;
   const callProvider = deps.callProvider ?? defaultCallProvider;
   const invalidate = deps.invalidate ?? invalidateLiveCache;
   const budget = aiToolBudgetMs();
@@ -403,6 +407,33 @@ export async function runToolLoop(
             new Date(now())
           );
           record(tool, res.ok);
+          const deliver = res.ok ? tool.policy?.delivers_document : undefined;
+          if (res.ok && deliver) {
+            // #1712: la respuesta es un archivo; el modelo no ve la URL.
+            const sent =
+              mode === 'auto_reply' && args.conversationId
+                ? await deliverDocument(args.db, {
+                    accountId: args.accountId,
+                    conversationId: args.conversationId,
+                    integrationSlug: tool.integrationSlug,
+                    operationKey: tool.operationKey,
+                    spec: deliver,
+                    data: res.data,
+                  })
+                : { ok: false as const };
+            outcome = sent.ok
+              ? {
+                  isError: false,
+                  payload: {
+                    ok: true,
+                    data: {
+                      documento_enviado: true,
+                      nombre_archivo: sent.filename,
+                    },
+                  },
+                }
+              : errorPayload('document_not_sent');
+          }
           if (res.ok) {
             const found = collectResultIds(
               tool.integrationSlug,

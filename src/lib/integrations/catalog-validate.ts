@@ -496,7 +496,7 @@ function validateParams(raw: unknown): Validation<OperationParam[]> {
       if (!hasAuto || !PARAM_AUTOS.includes(item.auto as ParamAuto)) {
         return fail(
           'params',
-          `${where}: a header parameter needs auto: 'uuid'`
+          `${where}: a header parameter needs auto: 'uuid' or 'contact_phone'`
         );
       }
       if (item.type !== 'string' || item.required !== true) {

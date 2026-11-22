@@ -1,0 +1,28 @@
+{
+  "templates": [
+    {
+      "name": "factura_emitida",
+      "category": "Utility",
+      "language": "es",
+      "header_type": "document",
+      "header_media_url": "https://crm.cabbity.com/ejemplos/factura-ejemplo.pdf",
+      "body_text": "Hola {{1}}, {{2}} te envía su {{3}} por {{4}}. Gracias por tu preferencia.",
+      "footer_text": "Enviado con Cabbity",
+      "sample_values": {
+        "body": ["Ferretería Ozama", "Distribuidora Caribe SRL", "factura E310000000123", "DOP 6,136.00"]
+      }
+    },
+    {
+      "name": "documento_comercial_enviado",
+      "category": "Utility",
+      "language": "es",
+      "header_type": "document",
+      "header_media_url": "https://crm.cabbity.com/ejemplos/factura-ejemplo.pdf",
+      "body_text": "Hola {{1}}, {{2}} te comparte su {{3}} por {{4}}. Si tienes preguntas, responde a este mensaje.",
+      "footer_text": "Enviado con Cabbity",
+      "sample_values": {
+        "body": ["Ferretería Ozama", "Distribuidora Caribe SRL", "cotización COT-0042", "DOP 6,136.00"]
+      }
+    }
+  ]
+}

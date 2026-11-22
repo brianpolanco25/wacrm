@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { __resetRateLimitForTests } from '@/lib/rate-limit';
 
-import { performIntegrationRequest } from './http';
+import { performIntegrationDownload, performIntegrationRequest } from './http';
 import type { BuiltRequest } from './request';
 import {
   INTEGRATION_MAX_ERROR_BYTES,
@@ -369,5 +369,91 @@ describe('performIntegrationRequest: remote errors (n13.5)', () => {
       data: HEALTH_422,
       latencyMs: r.latencyMs,
     });
+  });
+});
+
+describe('performIntegrationDownload (#1712, R14)', () => {
+  const DREQ = {
+    url: 'https://erp.example.com/api/v1/assistant/invoices/9/pdf',
+    headers: { Authorization: 'Bearer secret' },
+  };
+  const pdf = (body: BodyInit = '%PDF-1.4', init: ResponseInit = {}) =>
+    new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'application/pdf' },
+      ...init,
+    });
+
+  it('200 + application/pdf → the bytes', async () => {
+    const fetch = vi.fn(async () => pdf());
+    const r = await performIntegrationDownload('acc-a', DREQ, {
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      isDeliverable: publicHost,
+    });
+    expect(r.ok && new TextDecoder().decode(r.bytes)).toBe('%PDF-1.4');
+    expect((fetch.mock.calls[0] as unknown[])[1]).toMatchObject({
+      redirect: 'manual',
+    });
+  });
+
+  it('a 302 is not followed', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(null, { status: 302, headers: { location: 'https://x/' } })
+    );
+    const r = await performIntegrationDownload('acc-a', DREQ, {
+      fetch,
+      isDeliverable: publicHost,
+    });
+    expect(r.ok).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('text/html fails', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response('<html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        })
+    );
+    const r = await performIntegrationDownload('acc-a', DREQ, {
+      fetch,
+      isDeliverable: publicHost,
+    });
+    expect(r.ok).toBe(false);
+  });
+
+  it('a body over the cap fails (small cap to keep the test fast)', async () => {
+    const fetch = vi.fn(async () => pdf(new Uint8Array(100)));
+    const r = await performIntegrationDownload(
+      'acc-a',
+      DREQ,
+      { fetch, isDeliverable: publicHost },
+      50
+    );
+    expect(r).toMatchObject({ ok: false, outcome: 'too_large' });
+  });
+
+  it('localhost is blocked without fetch', async () => {
+    const fetch = vi.fn();
+    const r = await performIntegrationDownload(
+      'acc-a',
+      { ...DREQ, url: 'https://localhost/x.pdf' },
+      { fetch, isDeliverable: publicHost }
+    );
+    expect(r).toMatchObject({ ok: false, outcome: 'blocked' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('an exhausted rate limit is rate_limited without fetch', async () => {
+    const fetch = vi.fn(async () => pdf());
+    const deps = { fetch, isDeliverable: publicHost };
+    let last;
+    for (let i = 0; i < 61; i++) {
+      last = await performIntegrationDownload('acc-a', DREQ, deps);
+    }
+    expect(last).toMatchObject({ ok: false, outcome: 'rate_limited' });
+    expect(fetch).toHaveBeenCalledTimes(60);
   });
 });

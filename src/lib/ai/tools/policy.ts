@@ -22,7 +22,15 @@ import type { PriorEvidence } from './types';
  */
 const POLICY_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 export const POLICY_MAX_STEPS = 3;
-const POLICY_KEYS = ['grounds', 'requires_prior', 'hidden', 'ids'];
+const POLICY_KEYS = [
+  'grounds',
+  'requires_prior',
+  'hidden',
+  'ids',
+  'delivers_document',
+];
+const DELIVER_KEYS = ['url', 'filename', 'caption'];
+const DELIVER_PATH_MAX = 200;
 /** p16.4: `ai_policy.ids`: parámetro → orígenes `op` u `op.campo`. */
 const ID_PARAM_RE = /^[a-zA-Z][a-zA-Z0-9_.]{0,63}$/;
 const ID_SOURCE_RE = /^[a-z][a-z0-9_]{1,63}(\.[a-z][a-z0-9_]{0,63})?$/;
@@ -79,6 +87,20 @@ export function policyProblem(raw: unknown): string | null {
       }
     }
   }
+  if (raw.delivers_document !== undefined) {
+    const d = raw.delivers_document;
+    const okStr = (v: unknown) =>
+      typeof v === 'string' && v !== '' && v.length <= DELIVER_PATH_MAX;
+    if (
+      !isPlainObject(d) ||
+      Object.keys(d).some((k) => !DELIVER_KEYS.includes(k)) ||
+      !okStr(d.url) ||
+      !okStr(d.filename) ||
+      (d.caption !== undefined && !okStr(d.caption))
+    ) {
+      return 'ai_policy.delivers_document needs url and filename (and optionally caption) as non-empty paths';
+    }
+  }
   if (raw.requires_prior !== undefined) {
     const steps = raw.requires_prior;
     if (!Array.isArray(steps) || steps.length > POLICY_MAX_STEPS) {
@@ -119,7 +141,15 @@ export function sanitizePolicy(raw: unknown): OperationAiPolicy | null {
       Object.entries(value.ids).map(([k, v]) => [k, [...v]])
     );
   }
-  return out.grounds || out.requires_prior || out.hidden || out.ids
+  if (value.delivers_document) {
+    const { url, filename, caption } = value.delivers_document;
+    out.delivers_document = { url, filename, ...(caption ? { caption } : {}) };
+  }
+  return out.grounds ||
+    out.requires_prior ||
+    out.hidden ||
+    out.ids ||
+    out.delivers_document
     ? out
     : null;
 }

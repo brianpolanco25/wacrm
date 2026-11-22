@@ -859,3 +859,26 @@ describe('validateOperationInput: ai_policy (n13.7, R23)', () => {
     expect(!r.ok && r.field).toBe('ai_policy');
   });
 });
+
+describe('auto: contact_phone (#1712, R6)', () => {
+  const PHONE = { ...IK, name: 'X-WhatsApp-Number', auto: 'contact_phone' };
+
+  it('accepts it on a header and keeps it', () => {
+    const r = withParams([...CREATE_APPOINTMENT.params, PHONE]);
+    expect(r.ok && r.value.params?.at(-1)).toEqual(PHONE);
+  });
+
+  it.each(['query', 'body', 'path'])('rejects it with in: %s', (loc) => {
+    const r = withParams([
+      {
+        name: 'id',
+        in: loc,
+        type: 'string',
+        required: true,
+        description: 'x',
+        auto: 'contact_phone',
+      },
+    ]);
+    expect(!r.ok && r.field).toBe('params');
+  });
+});

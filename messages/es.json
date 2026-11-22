@@ -2952,7 +2952,8 @@
         "in_query": "Consulta (query)",
         "in_body": "Cuerpo",
         "in_header": "Cabecera (generada)",
-        "autoUuid": "El CRM genera un UUID nuevo en cada llamada. Ni los flows ni la IA lo ven ni lo mandan."
+        "autoUuid": "El CRM genera un UUID nuevo en cada llamada. Ni los flows ni la IA lo ven ni lo mandan.",
+        "autoContactPhone": "El CRM rellena el número de teléfono del contacto de la conversación. Ni los flows ni la IA lo ven ni lo mandan."
       },
       "outputs": {
         "name": "Nombre",

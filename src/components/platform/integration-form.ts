@@ -242,7 +242,10 @@ export function operationFormToBody(form: OperationForm): FormResult {
         type: 'string' as const,
         required: true,
         description: row.description.trim(),
-        auto: 'uuid' as const,
+        auto:
+          row.auto === 'contact_phone'
+            ? ('contact_phone' as const)
+            : ('uuid' as const),
       });
       continue;
     }

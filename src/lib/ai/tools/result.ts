@@ -21,7 +21,8 @@ export type LoopErrorCode =
   | 'limit_reached'
   | 'error'
   | 'policy_requires_prior'
-  | 'unverified_id';
+  | 'unverified_id'
+  | 'document_not_sent';
 
 export const OUTCOME_HINTS: Record<string, string> = {
   invalid_params:
@@ -45,6 +46,9 @@ export const OUTCOME_HINTS: Record<string, string> = {
   // p16.4 D1.
   unverified_id:
     'That id was not returned by any tool in this conversation. Look it up first with a tool (list or lookup) and use an id from its result; an id the customer typed must be confirmed by a lookup.',
+  // #1712.
+  document_not_sent:
+    'The document could not be sent in this conversation; tell the customer and offer a human.',
   // n13.7 R30: `{tools}` se sustituye por los nombres de las que faltan.
   policy_requires_prior:
     'This action is not allowed yet. First call: {tools}, and offer the customer the alternatives in this message. The action can only be done in a later message, after the customer has seen them.',

@@ -254,6 +254,27 @@ describe('operationFormToBody with an auto header (n13.5)', () => {
     expect(r.ok && r.body.params).toEqual(op.params);
   });
 
+  it('round-trips auto: contact_phone (#1712) and a bare header still becomes uuid', () => {
+    const phone = {
+      name: 'X-WhatsApp-Number',
+      in: 'header' as const,
+      type: 'string' as const,
+      required: true,
+      description: 'Número del contacto',
+      auto: 'contact_phone' as const,
+    };
+    const op: OperationRow = { ...OP, params: [...OP.params, phone] };
+    const form = operationToForm(op);
+    expect(form.params.at(-1)?.auto).toBe('contact_phone');
+    const r = operationFormToBody(form);
+    expect(r.ok && r.body.params).toEqual(op.params);
+    const bare = { ...form.params.at(-1)!, auto: null };
+    const r2 = operationFormToBody({ ...form, params: [bare] });
+    expect(r2.ok && (r2.body.params as { auto: string }[])[0].auto).toBe(
+      'uuid'
+    );
+  });
+
   it('a header row is always a required string with auto uuid and no enum', () => {
     const form = {
       ...emptyOperationForm(1),

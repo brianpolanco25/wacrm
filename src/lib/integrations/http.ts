@@ -98,6 +98,36 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array> {
   return out;
 }
 
+/**
+ * Guardas previas a cualquier petición saliente: cubo por cuenta, host
+ * prohibido y resolución a una IP pública. `null` = puede salir.
+ */
+async function preflight(
+  accountId: string,
+  url: string,
+  deps: IntegrationHttpDeps
+): Promise<'rate_limited' | 'blocked' | null> {
+  const limit = checkRateLimit(
+    `integrationCall:${accountId}`,
+    RATE_LIMITS.integrationCall
+  );
+  if (!limit.success) return 'rate_limited';
+
+  // Literal privado o nombre interno: fuera sin preguntar al resolutor
+  // (también cuando un test o un llamador inyecta el suyo).
+  let hostname: string;
+  try {
+    hostname = new URL(url).hostname;
+  } catch {
+    return 'blocked';
+  }
+  if (isForbiddenHost(hostname)) return 'blocked';
+
+  const isDeliverable = deps.isDeliverable ?? isDeliverableUrl;
+  if (!(await isDeliverable(url))) return 'blocked';
+  return null;
+}
+
 export async function performIntegrationRequest(
   accountId: string,
   req: BuiltRequest,
@@ -116,24 +146,8 @@ export async function performIntegrationRequest(
     latencyMs: Math.max(0, Math.round(now() - started)),
   });
 
-  const limit = checkRateLimit(
-    `integrationCall:${accountId}`,
-    RATE_LIMITS.integrationCall
-  );
-  if (!limit.success) return done('rate_limited', null);
-
-  // Literal privado o nombre interno: fuera sin preguntar al resolutor
-  // (también cuando un test o un llamador inyecta el suyo).
-  let hostname: string;
-  try {
-    hostname = new URL(req.url).hostname;
-  } catch {
-    return done('blocked', null);
-  }
-  if (isForbiddenHost(hostname)) return done('blocked', null);
-
-  const isDeliverable = deps.isDeliverable ?? isDeliverableUrl;
-  if (!(await isDeliverable(req.url))) return done('blocked', null);
+  const refused = await preflight(accountId, req.url, deps);
+  if (refused) return done(refused, null);
 
   const doFetch = deps.fetch ?? fetch;
   // Plazo propio (no `AbortSignal.timeout`) para que cubra también la
@@ -217,6 +231,78 @@ export async function performIntegrationRequest(
       return done('ok', res.status, JSON.parse(text));
     } catch {
       return done('http_error', res.status);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** #1712: tope de un documento descargado (el del bucket `chat-media`). */
+export const INTEGRATION_MAX_DOCUMENT_BYTES = 16 * 1024 * 1024;
+
+export type DownloadResult =
+  | { ok: true; bytes: Uint8Array; mimeType: 'application/pdf' }
+  | { ok: false; outcome: HttpOutcome; status: number | null };
+
+/**
+ * #1712: descarga un PDF con las mismas guardas que la petición normal
+ * (cubo, host, sin redirecciones, plazo de 10 s). Solo 200 con
+ * `application/pdf` de como mucho 16 MiB; todo lo demás es `ok: false`.
+ * shortcut: solo PDF; otro tipo exige ampliar esta comprobación.
+ */
+export async function performIntegrationDownload(
+  accountId: string,
+  req: { url: string; headers: Record<string, string> },
+  deps: IntegrationHttpDeps = {},
+  maxBytes: number = INTEGRATION_MAX_DOCUMENT_BYTES
+): Promise<DownloadResult> {
+  const refused = await preflight(accountId, req.url, deps);
+  if (refused) return { ok: false, outcome: refused, status: null };
+
+  const doFetch = deps.fetch ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), INTEGRATION_TIMEOUT_MS);
+  try {
+    let res: Response;
+    try {
+      res = await doFetch(req.url, {
+        method: 'GET',
+        headers: req.headers,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+    } catch {
+      return {
+        ok: false,
+        outcome: controller.signal.aborted ? 'timeout' : 'unreachable',
+        status: null,
+      };
+    }
+    const fail = async (outcome: HttpOutcome) => {
+      await cancelBody(res);
+      return { ok: false as const, outcome, status: res.status };
+    };
+    if (res.status !== 200) return fail('http_error');
+    const type = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (!type.startsWith('application/pdf')) return fail('http_error');
+    const declared = Number(res.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return fail('too_large');
+    }
+    try {
+      const bytes = await readCapped(res, maxBytes);
+      return { ok: true, bytes, mimeType: 'application/pdf' };
+    } catch (err) {
+      return {
+        ok: false,
+        outcome:
+          err instanceof TooLarge
+            ? 'too_large'
+            : controller.signal.aborted
+              ? 'timeout'
+              : 'unreachable',
+        status: res.status,
+      };
     }
   } finally {
     clearTimeout(timer);
