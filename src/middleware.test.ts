@@ -676,6 +676,18 @@ describe('middleware — / es la landing (#1920)', () => {
     }
   );
 
+  it.each(['/crm-para-whatsapp', '/chatbot-ia-whatsapp', '/whatsapp-para-equipos-de-ventas'])(
+    'lets %s through for anonymous and signed-in visitors (#1928)',
+    async (path) => {
+      for (const user of [null, { id: 'user-1' }]) {
+        mockUser = user;
+        const res = await middleware(new NextRequest(`https://app.test${path}`));
+        expect(res.status).toBe(200);
+        expect(res.headers.get('location')).toBeNull();
+      }
+    }
+  );
+
   it('sends a signed-in user from / to /dashboard, keeping the rotated cookie', async () => {
     mockUser = { id: 'user-1' };
     refreshedCookies = [ROTATED];

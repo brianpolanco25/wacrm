@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
+import { INTENT_PAGES } from '@/components/landing/landing-page';
 import robots from './robots';
 import sitemap from './sitemap';
 
 describe('sitemap.xml (#1920)', () => {
-  it('lists exactly the six public pages, absolute under crm.cabbity.com', () => {
+  it('lists exactly the nine public pages, absolute under crm.cabbity.com', () => {
     expect(sitemap().map((e) => e.url)).toEqual(
-      ['/', '/precios', '/developers', '/privacy', '/terms', '/data-deletion'].map(
+      ['/', '/precios', '/developers', '/privacy', '/terms', '/data-deletion', '/crm-para-whatsapp', '/chatbot-ia-whatsapp', '/whatsapp-para-equipos-de-ventas'].map(
         (p) => `https://crm.cabbity.com${p}`
       )
     );
+  });
+
+  it('lists every INTENT_PAGES path', () => {
+    const urls = sitemap().map((e) => e.url);
+    for (const { path } of INTENT_PAGES) expect(urls).toContain(`https://crm.cabbity.com${path}`);
   });
 
   it('lists no app or auth route', () => {

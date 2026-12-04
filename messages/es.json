@@ -3395,7 +3395,144 @@
       "privacy": "Privacidad",
       "terms": "Términos",
       "dataDeletion": "Eliminación de datos",
-      "nav": "Enlaces del pie"
+      "nav": "Enlaces del pie",
+      "solutions": "Soluciones"
+    },
+    "intents": {
+      "home": "Todo lo que trae Cabbity CRM",
+      "related": "Sigue leyendo",
+      "pointsTitle": "Lo que resuelve",
+      "erpIncluded": "¿Ya usas Cabbity ERP? El CRM va incluido en tu plan: WhatsApp, automatizaciones y agentes de IA. Escríbenos y lo activamos.",
+      "erpLink": "Ver planes de Cabbity ERP",
+      "company": "Empresa dominicana: {legalName}, RNC {rnc}, {city}.",
+      "crmWhatsapp": {
+        "meta": {
+          "title": "CRM para WhatsApp en República Dominicana | Cabbity CRM",
+          "description": "Reúne el WhatsApp de tu empresa en una bandeja compartida con contactos, embudos, difusiones e IA. Hecho en RD y conectado con Cabbity ERP."
+        },
+        "title": "El CRM para WhatsApp hecho en República Dominicana",
+        "subtitle": "Todo tu equipo atiende el mismo número, cada cliente queda en tus contactos y cada venta avanza por su embudo.",
+        "linkLabel": "CRM para WhatsApp en RD",
+        "highlights": {
+          "shared": "Una bandeja compartida para todo el equipo",
+          "coexistence": "Sigues usando la app de WhatsApp Business",
+          "erp": "Conectado con Cabbity ERP"
+        },
+        "points": {
+          "inbox": {
+            "title": "Bandeja compartida",
+            "body": "Todas las conversaciones de WhatsApp de tu empresa en un solo lugar, para todo el equipo."
+          },
+          "contacts": {
+            "title": "Contactos con etiquetas",
+            "body": "Cada cliente que escribe queda guardado y lo organizas con etiquetas."
+          },
+          "pipelines": {
+            "title": "Embudos de venta",
+            "body": "Mueve cada oportunidad por sus etapas, con un responsable asignado."
+          },
+          "broadcasts": {
+            "title": "Difusiones con plantillas",
+            "body": "Envía difusiones con plantillas aprobadas por Meta a la audiencia que elijas por etiqueta."
+          },
+          "coexistence": {
+            "title": "Tu número, tu app",
+            "body": "Conectas el número desde el diálogo de Meta y sigues usando la app de WhatsApp Business."
+          },
+          "erp": {
+            "title": "Conectado con Cabbity ERP",
+            "body": "El asistente de IA consulta tu Cabbity ERP y entrega documentos al cliente por WhatsApp."
+          }
+        }
+      },
+      "aiChatbot": {
+        "meta": {
+          "title": "Chatbot con IA para WhatsApp | Cabbity CRM",
+          "description": "Un asistente de IA que responde por WhatsApp con tu base de conocimiento, entiende notas de voz e imágenes y pasa la conversación a tu equipo cuando hace falta."
+        },
+        "title": "Un chatbot con IA para WhatsApp que sabe cuándo pasarte la conversación",
+        "subtitle": "Contesta lo repetido con lo que tú le enseñas y, cuando el cliente necesita a una persona, se aparta y te deja el resumen.",
+        "linkLabel": "Chatbot con IA para WhatsApp",
+        "highlights": {
+          "knowledge": "Responde con tu base de conocimiento",
+          "voice": "Entiende notas de voz",
+          "handoff": "Pasa la conversación a una persona"
+        },
+        "points": {
+          "knowledge": {
+            "title": "Tu base de conocimiento",
+            "body": "La IA responde con la información que tú le cargas."
+          },
+          "voice": {
+            "title": "Notas de voz",
+            "body": "La IA entiende las notas de voz que manda el cliente."
+          },
+          "images": {
+            "title": "Imágenes",
+            "body": "La IA ve las imágenes que manda el cliente."
+          },
+          "handoff": {
+            "title": "Traspaso a una persona",
+            "body": "Pasa la conversación a una persona y deja una nota interna con el último mensaje del cliente."
+          },
+          "pause": {
+            "title": "Pausa por conversación",
+            "body": "Pausas la IA en una conversación y se la devuelves cuando quieras."
+          },
+          "tools": {
+            "title": "Consulta tu ERP",
+            "body": "El asistente consulta Cabbity ERP o Cabbity Health y entrega documentos al cliente."
+          },
+          "flows": {
+            "title": "Flujos sin código",
+            "body": "Arma flujos de conversación sin escribir código."
+          }
+        }
+      },
+      "salesTeams": {
+        "meta": {
+          "title": "WhatsApp para equipos de ventas | Cabbity CRM",
+          "description": "Un solo número de WhatsApp para todo tu equipo de ventas: conversaciones asignadas, embudos con responsable, difusiones por etiqueta y un rol para cada persona."
+        },
+        "title": "Un WhatsApp para todo tu equipo de ventas",
+        "subtitle": "Cada conversación tiene responsable, cada oportunidad su etapa, y tú ves en qué está cada vendedor.",
+        "linkLabel": "WhatsApp para equipos de ventas",
+        "highlights": {
+          "assign": "Asigna cada conversación",
+          "pipelines": "Embudos con responsable",
+          "roles": "Un rol para cada persona"
+        },
+        "points": {
+          "assign": {
+            "title": "Conversaciones asignadas",
+            "body": "Asignas cada conversación a una persona de tu equipo."
+          },
+          "pipelines": {
+            "title": "Embudos con responsable",
+            "body": "Cada oportunidad avanza por su etapa con un responsable."
+          },
+          "broadcasts": {
+            "title": "Difusiones por etiqueta",
+            "body": "Envía difusiones con plantillas aprobadas por Meta a la audiencia que elijas por etiqueta."
+          },
+          "quickReplies": {
+            "title": "Respuestas rápidas",
+            "body": "Guarda respuestas rápidas para lo que tu equipo contesta todos los días."
+          },
+          "roles": {
+            "title": "Un rol para cada persona",
+            "body": "Propietario, Administrador, Operador y Observador."
+          },
+          "export": {
+            "title": "Exporta a CSV",
+            "body": "Exporta conversaciones a CSV."
+          },
+          "api": {
+            "title": "API y webhooks",
+            "body": "Conecta tus sistemas con la API pública y los webhooks."
+          }
+        }
+      }
     }
   }
 }

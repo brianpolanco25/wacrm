@@ -7,7 +7,7 @@ import en from '../../../messages/en.json';
 import es from '../../../messages/es.json';
 import { PUBLIC_PLANS } from '@/lib/billing/public-plans';
 
-import { LandingPage, landingJsonLd, landingMetadata } from './landing-page';
+import { INTENT_PAGES, LandingPage, landingJsonLd, landingMetadata } from './landing-page';
 
 const html = renderToStaticMarkup(<LandingPage />);
 const prices = PUBLIC_PLANS.map((p) => p.priceUsdMonth);
@@ -42,6 +42,10 @@ describe('landing (#1920)', () => {
     expect(html).toContain('Meta cobra los mensajes de WhatsApp aparte');
     const text = leaves((es as Record<string, unknown>).Landing).map(([, v]) => v).join(' ');
     expect(text).not.toContain(String(low));
+  });
+
+  it('links to every intent page (#1928)', () => {
+    for (const { path } of INTENT_PAGES) expect(html).toContain(`href="${path}"`);
   });
 
   it('never promises a free trial', () => {

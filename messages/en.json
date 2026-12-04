@@ -3395,7 +3395,144 @@
       "privacy": "Privacy",
       "terms": "Terms",
       "dataDeletion": "Data deletion",
-      "nav": "Footer links"
+      "nav": "Footer links",
+      "solutions": "Solutions"
+    },
+    "intents": {
+      "home": "Everything Cabbity CRM includes",
+      "related": "Keep reading",
+      "pointsTitle": "What it solves",
+      "erpIncluded": "Already on Cabbity ERP? The CRM is included in your plan: WhatsApp, automations and AI agents. Message us and we will turn it on.",
+      "erpLink": "See Cabbity ERP plans",
+      "company": "Dominican company: {legalName}, RNC {rnc}, {city}.",
+      "crmWhatsapp": {
+        "meta": {
+          "title": "WhatsApp CRM in the Dominican Republic | Cabbity CRM",
+          "description": "Bring your company's WhatsApp into a shared inbox with contacts, pipelines, broadcasts and AI. Made in the DR and connected to Cabbity ERP."
+        },
+        "title": "The WhatsApp CRM made in the Dominican Republic",
+        "subtitle": "Your whole team answers the same number, every customer lands in your contacts and every sale moves through its pipeline.",
+        "linkLabel": "WhatsApp CRM in the DR",
+        "highlights": {
+          "shared": "One shared inbox for the whole team",
+          "coexistence": "You keep using the WhatsApp Business app",
+          "erp": "Connected to Cabbity ERP"
+        },
+        "points": {
+          "inbox": {
+            "title": "Shared inbox",
+            "body": "Every WhatsApp conversation of your company in one place, for the whole team."
+          },
+          "contacts": {
+            "title": "Contacts with tags",
+            "body": "Every customer who writes is saved and you organize them with tags."
+          },
+          "pipelines": {
+            "title": "Sales pipelines",
+            "body": "Move each opportunity through its stages, with an owner assigned."
+          },
+          "broadcasts": {
+            "title": "Broadcasts with templates",
+            "body": "Send broadcasts with Meta-approved templates to the audience you pick by tag."
+          },
+          "coexistence": {
+            "title": "Your number, your app",
+            "body": "You connect the number from Meta's dialog and keep using the WhatsApp Business app."
+          },
+          "erp": {
+            "title": "Connected to Cabbity ERP",
+            "body": "The AI assistant queries your Cabbity ERP and delivers documents to the customer on WhatsApp."
+          }
+        }
+      },
+      "aiChatbot": {
+        "meta": {
+          "title": "AI chatbot for WhatsApp | Cabbity CRM",
+          "description": "An AI assistant that answers on WhatsApp from your knowledge base, understands voice notes and images, and hands the conversation to your team when needed."
+        },
+        "title": "An AI chatbot for WhatsApp that knows when to hand the conversation to you",
+        "subtitle": "It answers the repetitive questions with what you teach it and, when the customer needs a person, it steps aside and leaves you a summary.",
+        "linkLabel": "AI chatbot for WhatsApp",
+        "highlights": {
+          "knowledge": "Answers from your knowledge base",
+          "voice": "Understands voice notes",
+          "handoff": "Hands the conversation to a person"
+        },
+        "points": {
+          "knowledge": {
+            "title": "Your knowledge base",
+            "body": "The AI answers with the information you load."
+          },
+          "voice": {
+            "title": "Voice notes",
+            "body": "The AI understands the voice notes the customer sends."
+          },
+          "images": {
+            "title": "Images",
+            "body": "The AI sees the images the customer sends."
+          },
+          "handoff": {
+            "title": "Handoff to a person",
+            "body": "It hands the conversation to a person and leaves an internal note with the customer's last message."
+          },
+          "pause": {
+            "title": "Pause per conversation",
+            "body": "You pause the AI in a conversation and give it back whenever you want."
+          },
+          "tools": {
+            "title": "Queries your ERP",
+            "body": "The assistant queries Cabbity ERP or Cabbity Health and delivers documents to the customer."
+          },
+          "flows": {
+            "title": "No-code flows",
+            "body": "Build conversation flows without writing code."
+          }
+        }
+      },
+      "salesTeams": {
+        "meta": {
+          "title": "WhatsApp for sales teams | Cabbity CRM",
+          "description": "One WhatsApp number for your whole sales team: assigned conversations, pipelines with an owner, broadcasts by tag and a role for each person."
+        },
+        "title": "One WhatsApp for your whole sales team",
+        "subtitle": "Every conversation has an owner, every opportunity its stage, and you see what each salesperson is working on.",
+        "linkLabel": "WhatsApp for sales teams",
+        "highlights": {
+          "assign": "Assign every conversation",
+          "pipelines": "Pipelines with an owner",
+          "roles": "A role for each person"
+        },
+        "points": {
+          "assign": {
+            "title": "Assigned conversations",
+            "body": "You assign each conversation to a person on your team."
+          },
+          "pipelines": {
+            "title": "Pipelines with an owner",
+            "body": "Every opportunity moves through its stage with an owner."
+          },
+          "broadcasts": {
+            "title": "Broadcasts by tag",
+            "body": "Send broadcasts with Meta-approved templates to the audience you pick by tag."
+          },
+          "quickReplies": {
+            "title": "Quick replies",
+            "body": "Save quick replies for what your team answers every day."
+          },
+          "roles": {
+            "title": "A role for each person",
+            "body": "Owner, Administrator, Operator and Viewer."
+          },
+          "export": {
+            "title": "Export to CSV",
+            "body": "Export conversations to CSV."
+          },
+          "api": {
+            "title": "API and webhooks",
+            "body": "Connect your systems with the public API and webhooks."
+          }
+        }
+      }
     }
   }
 }
