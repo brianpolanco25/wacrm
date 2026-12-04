@@ -186,6 +186,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // `/` answers differently by session (landing vs. redirect to
+        // /dashboard, #1920): same URL, so no shared cache may hold it.
+        // AFTER the catch-all: for the same key the last rule wins.
+        source: '/',
+        headers: [{ key: 'Cache-Control', value: 'private, no-cache' }],
+      },
+      {
         // The operator's console (s9.4). Every page under /platform
         // carries data of EVERY customer of the service — the census,
         // one company's file, the MRR — so a shared cache must never

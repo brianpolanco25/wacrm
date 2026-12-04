@@ -318,6 +318,29 @@ html[data-theme='rose'] {
   --ring: var(--cb-token-brand);
 }
 
+/* Public landing (#1920): always light, with its own plum accent, whatever
+ * accent or mode the visitor saved. Plum on white 8.3:1, muted text 7.2:1. */
+.crm-landing {
+  color-scheme: light;
+  --crm-bg: #fcfafd;
+  --crm-surface: #ffffff;
+  --crm-ink: #2a2030;
+  --crm-muted: #5a5560;
+  --crm-line: #e7dfea;
+  --crm-plum: #6b3a7d;
+  --crm-plum-hover: #55306a;
+  --crm-plum-soft: #f3ebf6;
+}
+
+/* The canvas and <body> keep the app's dark mode otherwise (overscroll,
+ * short pages, a system set to dark): on the landing they stay light too. */
+html:has(.crm-landing),
+html:has(.crm-landing) body {
+  color-scheme: light;
+  background-color: #fcfafd; /* = --crm-bg */
+  color: #2a2030; /* = --crm-ink */
+}
+
 /* Motion for the auth shell. Every consumer also carries
  * `motion-reduce:animate-none`, so these never run for visitors who
  * asked the OS for less movement. */

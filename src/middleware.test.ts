@@ -665,3 +665,36 @@ describe('middleware — onboarding path header (s9.6)', () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe('middleware — / es la landing (#1920)', () => {
+  it.each(['/', '/login', '/robots.txt', '/sitemap.xml'])(
+    'lets an anonymous visitor through %s without redirect',
+    async (path) => {
+      const res = await middleware(new NextRequest(`https://app.test${path}`));
+      expect(res.status).toBe(200);
+      expect(res.headers.get('location')).toBeNull();
+    }
+  );
+
+  it('sends a signed-in user from / to /dashboard, keeping the rotated cookie', async () => {
+    mockUser = { id: 'user-1' };
+    refreshedCookies = [ROTATED];
+
+    const res = await middleware(new NextRequest('https://app.test/'));
+
+    expect(res.status).toBe(307);
+    const location = new URL(res.headers.get('location')!);
+    expect(location.pathname).toBe('/dashboard');
+    expect(location.search).toBe('');
+    expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
+  });
+
+  it('ignores ?invite= on /: it goes to /dashboard, not /join', async () => {
+    mockUser = { id: 'user-1' };
+
+    const res = await middleware(new NextRequest('https://app.test/?invite=abc'));
+
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/dashboard');
+  });
+});

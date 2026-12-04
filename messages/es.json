@@ -3275,5 +3275,127 @@
     "unsupportedType": "Solo JPG, PNG o WebP",
     "costHint": "Cada imagen cuenta como tokens de entrada (unos 1.000–1.600 por foto) y se reenvía mientras sea de las 3 más recientes.",
     "invalidImage": "La imagen no es válida"
+  },
+  "Landing": {
+    "meta": {
+      "title": "Cabbity CRM: WhatsApp para todo tu equipo",
+      "description": "Atiende a tus clientes de WhatsApp desde una bandeja compartida, con embudos, difusiones, automatizaciones y un asistente de IA que contesta lo repetido."
+    },
+    "nav": {
+      "label": "Principal",
+      "pricing": "Precios",
+      "developers": "Desarrolladores",
+      "login": "Entrar",
+      "signup": "Crear cuenta"
+    },
+    "hero": {
+      "title": "Todo tu equipo atiende el mismo WhatsApp",
+      "subtitle": "Una bandeja compartida, contactos con etiquetas, embudos y una IA que contesta lo repetido y te pasa la conversación cuando hace falta.",
+      "ctaSignup": "Crear cuenta",
+      "ctaDemo": "Agenda una demo por WhatsApp",
+      "ctaLogin": "Entrar",
+      "demoText": "Hola, quiero ver una demo de Cabbity CRM",
+      "example": "Ejemplo",
+      "summary": "Ejemplo de conversación: un cliente pregunta el horario, la IA responde y, cuando el cliente pide hablar con alguien, la conversación pasa a una persona del equipo.",
+      "customer1": "Hola, ¿a qué hora abren mañana?",
+      "ai1": "Abrimos a las 8:00 a. m. ¿Quieres que te aparte un turno?",
+      "customer2": "Prefiero hablar con alguien",
+      "handoff": "Pasó a una persona del equipo",
+      "badgeAi": "IA",
+      "window": "Ventana de 24 h abierta"
+    },
+    "how": {
+      "title": "Cómo funciona",
+      "connect": {
+        "title": "Conecta tu número",
+        "body": "Lo enlazas desde el diálogo de Meta y puedes seguir usando la app de WhatsApp Business en tu teléfono."
+      },
+      "inbox": {
+        "title": "Tu equipo atiende desde una bandeja",
+        "body": "Cada conversación tiene responsable, etiquetas y respuestas rápidas."
+      },
+      "automate": {
+        "title": "Automatiza lo repetido",
+        "body": "Flujos sin código y una IA que responde con tu base de conocimiento."
+      }
+    },
+    "modules": {
+      "title": "Lo que trae el CRM",
+      "inbox": {
+        "title": "Bandeja compartida",
+        "body": "Todas las conversaciones de WhatsApp en un solo lugar, para todo el equipo."
+      },
+      "contacts": {
+        "title": "Contactos con etiquetas",
+        "body": "Ordena a tus clientes y encuentra a cualquiera en segundos."
+      },
+      "pipelines": {
+        "title": "Embudos de venta",
+        "body": "Mueve cada oportunidad por etapas y ve en qué punto está."
+      },
+      "broadcasts": {
+        "title": "Difusiones",
+        "body": "Envía plantillas aprobadas por Meta a las listas que elijas."
+      },
+      "automations": {
+        "title": "Automatizaciones y flujos",
+        "body": "Arma respuestas y procesos sin escribir código."
+      },
+      "ai": {
+        "title": "Asistente de IA",
+        "body": "Responde con tu base de conocimiento, entiende notas de voz y pasa la conversación a una persona."
+      },
+      "quickReplies": {
+        "title": "Respuestas rápidas",
+        "body": "Guarda lo que escribes cada día y envíalo en un toque."
+      },
+      "integrations": {
+        "title": "Cabbity ERP y Cabbity Health",
+        "body": "El bot consulta tus datos y entrega documentos por WhatsApp."
+      },
+      "api": {
+        "title": "API y webhooks",
+        "body": "Conecta el CRM con tus propios sistemas."
+      }
+    },
+    "team": {
+      "title": "Un rol para cada persona",
+      "intro": "Cada quien ve y hace lo que le toca.",
+      "owner": {
+        "name": "Propietario",
+        "body": "Dueño de la cuenta."
+      },
+      "admin": {
+        "name": "Administrador",
+        "body": "Configura y gestiona al equipo."
+      },
+      "operator": {
+        "name": "Operador",
+        "body": "Atiende las conversaciones."
+      },
+      "viewer": {
+        "name": "Observador",
+        "body": "Consulta sin modificar nada."
+      }
+    },
+    "pricing": {
+      "title": "Precio claro",
+      "from": "Desde US$ {price} al mes",
+      "plans": "Planes Inicio, Pro y Negocio.",
+      "meta": "Meta cobra los mensajes de WhatsApp aparte, directamente a tu cuenta.",
+      "link": "Ver precios"
+    },
+    "closing": {
+      "title": "Pon a todo tu equipo en el mismo WhatsApp",
+      "body": "Crea tu cuenta o habla con nosotros y te lo mostramos."
+    },
+    "footer": {
+      "pricing": "Precios",
+      "developers": "Desarrolladores",
+      "privacy": "Privacidad",
+      "terms": "Términos",
+      "dataDeletion": "Eliminación de datos",
+      "nav": "Enlaces del pie"
+    }
   }
 }

@@ -1,5 +1,7 @@
-import { redirect } from 'next/navigation'
+import { LandingPage, landingMetadata } from '@/components/landing/landing-page'
+
+export const metadata = landingMetadata
 
 export default function RootPage() {
-  redirect('/dashboard')
+  return <LandingPage />
 }

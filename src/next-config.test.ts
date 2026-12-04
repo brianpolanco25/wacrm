@@ -68,3 +68,19 @@ describe('Cache-Control of the platform console (s9.4)', () => {
     );
   });
 });
+
+describe('Cache-Control of the landing (#1920)', () => {
+  it('/ is private, no-cache: same URL, session-dependent answer', async () => {
+    expect((await effectiveHeaders('/')).get('cache-control')).toBe('private, no-cache');
+  });
+
+  it.each(['/precios', '/login'])('%s keeps the public policy', async (path) => {
+    expect((await effectiveHeaders(path)).get('cache-control')).toBe(
+      'public, max-age=0, s-maxage=300, stale-while-revalidate=86400'
+    );
+  });
+
+  it('/platform stays private, no-store', async () => {
+    expect((await effectiveHeaders('/platform')).get('cache-control')).toBe('private, no-store');
+  });
+});

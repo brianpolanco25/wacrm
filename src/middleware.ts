@@ -138,7 +138,10 @@ export async function middleware(request: NextRequest) {
   // /complete page) and /reset-password. Somebody who just opened an
   // invitation or recovery link HAS a session by then, and still has to
   // choose a password; bouncing them to /dashboard would skip it.
+  // '/' is the public landing for anonymous visitors (#1920); with a
+  // session it goes straight to the dashboard, like the auth pages.
   if (user && (
+    request.nextUrl.pathname === '/' ||
     request.nextUrl.pathname === '/login' ||
     request.nextUrl.pathname === '/signup' ||
     request.nextUrl.pathname === '/forgot-password'
