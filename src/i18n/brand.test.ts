@@ -14,6 +14,8 @@ import { describe, expect, it } from 'vitest';
 const MESSAGES_DIR = join(process.cwd(), 'messages');
 const LOCALES = ['en', 'es'] as const;
 const BRAND = 'Cabbity CRM';
+/** Other products of the family: naming them is legitimate (e.g. "connected to Cabbity ERP"). */
+const SIBLINGS = /cabbity (erp|health|supply|factione)/gi;
 /** Matches `wacrm`, `WaCRM`, `wa crm`… — the names this release retires. */
 const RETIRED = /wa\s?crm/i;
 
@@ -48,7 +50,10 @@ describe.each(LOCALES)('brand in messages/%s.json', (locale) => {
   });
 
   it('spells the brand the same way everywhere it appears', () => {
-    const mentions = entries(catalogue).filter(([, v]) => /cabbity/i.test(v));
+    // A sibling's name is stripped first, so a stray or misspelt "Cabbity ..." still fails.
+    const mentions = entries(catalogue).filter(([, v]) =>
+      /cabbity/i.test(v.replace(SIBLINGS, ''))
+    );
     expect(mentions.length).toBeGreaterThan(0);
     for (const [key, value] of mentions) {
       expect(value, key).toContain(BRAND);
