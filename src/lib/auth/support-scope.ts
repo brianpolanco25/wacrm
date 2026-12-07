@@ -175,6 +175,7 @@ export function isMutatingMethod(method: string): method is SupportWriteMethod {
  *   /api/whatsapp/webhook    CP11: nothing may stop an inbound message.
  *   /api/v1/                 public API, API-key auth, no cookies.
  *   crons                    shared-secret sweeps, no cookies.
+ *   /api/erp/provision       ERP service key (#2002), no cookies.
  */
 const SUPPORT_SESSION_EXEMPT = [
   '/api/platform/',
@@ -183,6 +184,7 @@ const SUPPORT_SESSION_EXEMPT = [
   '/api/automations/cron',
   '/api/flows/cron',
   '/api/webhooks/cron',
+  '/api/erp/provision',
 ];
 
 /**

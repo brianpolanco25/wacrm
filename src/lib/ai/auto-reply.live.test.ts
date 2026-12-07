@@ -177,7 +177,12 @@ describe('auto-reply live data (n13.7)', () => {
     const call = h.generateReply.mock.calls[0][0];
     expect(call.systemPrompt).toContain('Live data:');
     expect(call.systemPrompt).toContain('Cabbity Health · find_availability');
-    expect(call.tools).toEqual({ toolset, db: h.db, accountId: ACCOUNT });
+    expect(call.tools).toEqual({
+      toolset,
+      db: h.db,
+      accountId: ACCOUNT,
+      inboundMessageId: 'msg-1',
+    });
     expect(call.grounding).toEqual({
       mode: 'auto_reply',
       liveData: [liveBlock],
