@@ -3256,7 +3256,11 @@
     "checkEmailBody": "Te enviamos un enlace de confirmación a {email}. Ábrelo y entrarás a {account}.",
     "rejected": "Esta invitación ya no es válida. Pide un enlace nuevo.",
     "backToSignIn": "Volver a iniciar sesión",
-    "signupWithoutInvite": "Crear una cuenta sin la invitación"
+    "signupWithoutInvite": "Crear una cuenta sin la invitación",
+    "accountExistsTitle": "Ya existe una cuenta con ese correo",
+    "accountExistsBody": "Ya hay una cuenta con {email}, por eso no enviamos ningún correo. Inicia sesión; si no recuerdas la contraseña, recupérala.",
+    "accountExistsSignIn": "Iniciar sesión",
+    "accountExistsReset": "Recuperar contraseña"
   },
   "AiTools": {
     "used": "Usó:",

@@ -120,3 +120,33 @@ export function SignupInviteCheckEmail({
     </AuthCard>
   );
 }
+
+/** Repeated signup: GoTrue sends no mail, so point to sign in / reset. */
+export function SignupAccountExists({
+  email,
+  token,
+}: {
+  email: string;
+  token: string | null;
+}) {
+  const t = useTranslations('SignupInvite');
+  return (
+    <AuthCard
+      title={t('accountExistsTitle')}
+      description={t('accountExistsBody', { email })}
+      icon={<MailX className="size-6" />}
+    >
+      <Link
+        href={token ? `/login?invite=${encodeURIComponent(token)}` : '/login'}
+      >
+        <Button className={PRIMARY}>{t('accountExistsSignIn')}</Button>
+      </Link>
+      <Link
+        href="/forgot-password"
+        className="text-muted-foreground hover:text-foreground text-center text-sm transition-colors"
+      >
+        {t('accountExistsReset')}
+      </Link>
+    </AuthCard>
+  );
+}

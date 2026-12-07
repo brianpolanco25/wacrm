@@ -3256,7 +3256,11 @@
     "checkEmailBody": "We've sent a confirmation link to {email}. Open it and you'll land in {account}.",
     "rejected": "This invitation is no longer valid. Ask for a new link.",
     "backToSignIn": "Back to sign in",
-    "signupWithoutInvite": "Create an account without the invitation"
+    "signupWithoutInvite": "Create an account without the invitation",
+    "accountExistsTitle": "An account with that email already exists",
+    "accountExistsBody": "There is already an account for {email}, so we didn't send any email. Sign in; if you don't remember the password, reset it.",
+    "accountExistsSignIn": "Sign in",
+    "accountExistsReset": "Reset password"
   },
   "AiTools": {
     "used": "Used:",

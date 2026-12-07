@@ -11,12 +11,14 @@ import { Label } from '@/components/ui/label';
 import { AuthCard } from '@/components/auth/auth-card';
 import {
   isInviteSignupRejection,
+  isRepeatedSignup,
   signupInviteGate,
   signupOptions,
 } from '@/lib/auth/signup-invite';
 import { CheckCircle, UsersRound } from 'lucide-react';
 
 import {
+  SignupAccountExists,
   SignupInviteCheckEmail,
   SignupInviteChecking,
   SignupInviteFail,
@@ -84,6 +86,7 @@ function SignupPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [exists, setExists] = useState(false);
   const supabase = createClient();
 
   const handleSignup = async (e: React.FormEvent) => {
@@ -107,7 +110,7 @@ function SignupPageInner() {
     // user to /join/<token> when there is an invite, or to the
     // dashboard. With an invite, `invite_token` also rides in the user
     // metadata for the signup trigger (i12.1).
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: signupOptions({
@@ -136,7 +139,8 @@ function SignupPageInner() {
       return;
     }
 
-    setSuccess(true);
+    if (isRepeatedSignup(data?.user)) setExists(true);
+    else setSuccess(true);
     setLoading(false);
   };
 
@@ -152,6 +156,8 @@ function SignupPageInner() {
       />
     );
   }
+
+  if (exists) return <SignupAccountExists email={email} token={inviteToken} />;
 
   if (success && invitePeek && inviteToken) {
     return (

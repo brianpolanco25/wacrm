@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { authCallbackUrl } from './redirects';
 import {
   isInviteSignupRejection,
+  isRepeatedSignup,
   signupInviteGate,
   signupOptions,
 } from './signup-invite';
@@ -107,5 +108,16 @@ describe('isInviteSignupRejection (R10)', () => {
       false
     );
     expect(isInviteSignupRejection(null)).toBe(false);
+  });
+});
+
+describe('isRepeatedSignup', () => {
+  it('detects the repeated signup (user without identities)', () => {
+    expect(isRepeatedSignup({ identities: [] })).toBe(true);
+  });
+  it('does not flag a normal signup or a missing user', () => {
+    expect(isRepeatedSignup({ identities: [{ id: 'x' }] })).toBe(false);
+    expect(isRepeatedSignup({})).toBe(false);
+    expect(isRepeatedSignup(null)).toBe(false);
   });
 });

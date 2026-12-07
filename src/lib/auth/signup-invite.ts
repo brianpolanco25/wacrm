@@ -72,3 +72,16 @@ export function isInviteSignupRejection(
   if (typeof err.status === 'number' && err.status >= 500) return true;
   return (err.message ?? '').includes(TRIGGER_ABORT);
 }
+
+/**
+ * True when `signUp` "succeeded" for an email that already has a user:
+ * with email confirmation on, GoTrue (user_repeated_signup) returns the
+ * existing user with no identities and sends no mail.
+ */
+export function isRepeatedSignup(
+  user: { identities?: unknown[] | null } | null | undefined
+): boolean {
+  return (
+    !!user && Array.isArray(user.identities) && user.identities.length === 0
+  );
+}

@@ -8,6 +8,7 @@ import es from '../../../../messages/es.json';
 import type { InvitePeek, JoinFailReason } from '@/lib/auth/join-flow';
 
 import {
+  SignupAccountExists,
   SignupInviteCheckEmail,
   SignupInviteChecking,
   SignupInviteFail,
@@ -134,4 +135,30 @@ describe('signup invitation screens', () => {
       expect(html).toContain('href="/login?invite=t%2F1"');
     }
   );
+});
+
+describe('SignupAccountExists', () => {
+  it.each(CATALOGUES)(
+    '%s: says the account exists, links to sign in and reset',
+    (locale, m) => {
+      const html = render(
+        locale,
+        m,
+        <SignupAccountExists email="a@b.co" token="tok en" />
+      );
+      expect(html).toContain(esc(m.SignupInvite.accountExistsTitle));
+      expect(html).toContain('a@b.co');
+      expect(html).toContain('href="/login?invite=tok%20en"');
+      expect(html).toContain('href="/forgot-password"');
+      expect(html).not.toContain(esc(m.SignupInvite.checkEmailTitle));
+    }
+  );
+  it('without invite links to plain /login', () => {
+    const html = render(
+      'es',
+      es as Catalogue,
+      <SignupAccountExists email="a@b.co" token={null} />
+    );
+    expect(html).toContain('href="/login"');
+  });
 });
