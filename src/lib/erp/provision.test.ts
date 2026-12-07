@@ -12,12 +12,28 @@ const h = vi.hoisted(() => ({
   owned: null as { id: string; name: string } | null,
   invite: { ok: true, userId: 'u-new' } as { ok: true; userId: string } | { ok: false; reason: string },
   sub: null as { status: string } | null,
-  invited: 0,
+  created: [] as Record<string, unknown>[],
+  invitations: [] as Record<string, unknown>[],
+  deletedInvitations: [] as string[],
+  admin: false,
+  confirmed: true,
+  hashed: 'hash-1' as string | undefined,
+  authCalls: [] as string[],
   renamed: [] as [string, string][],
 }));
 
 vi.mock('@/lib/auth/admin-client', () => ({
   supabaseAdmin: () => ({
+    auth: {
+      admin: {
+        getUserById: async () => ({ data: { user: { email_confirmed_at: h.confirmed ? 'x' : null } } }),
+        updateUserById: async (_id: string, a: unknown) => void h.authCalls.push(`update:${JSON.stringify(a)}`),
+        generateLink: async () => (
+          h.authCalls.push('generateLink'),
+          { data: { properties: { hashed_token: h.hashed } }, error: null }
+        ),
+      },
+    },
     from: (table: string) => {
       const call: Call = { table, op: 'select', filters: {} };
       const run = (): Res => {
@@ -62,20 +78,29 @@ vi.mock('@/lib/auth/admin-client', () => ({
   }),
 }));
 
+vi.mock('@/lib/auth/platform-admins', () => ({ isPlatformAdmin: async () => h.admin }));
+
 vi.mock('@/lib/platform/provisioning', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/platform/provisioning')>()),
   findProfileByEmail: async () => h.profile,
   findAccountOwnedBy: async () => h.owned,
-  inviteAuthUser: async () => {
-    h.invited++;
+  createConfirmedMember: async (p: Record<string, unknown>) => {
+    h.created.push(p);
     return h.invite;
   },
+  insertInvitation: async (p: Record<string, unknown>) => {
+    h.invitations.push(p);
+    return { id: 'inv-1', expiresAt: 'x' };
+  },
+  deleteInvitation: async (_a: string, id: string) => void h.deletedInvitations.push(id),
   renameAccount: async (id: string, name: string) => void h.renamed.push([id, name]),
   loadCurrentSubscription: async () => h.sub,
 }));
 
 import {
   ERP_SCOPES,
+  erpLoginLink,
+  parseLoginInput,
   parseProvisionInput,
   provisionErpWorkspace,
   revokeErpKey,
@@ -91,7 +116,8 @@ const unwrap = (o: Awaited<ReturnType<typeof provisionErpWorkspace>>) => {
 beforeEach(() => {
   Object.assign(h, {
     calls: [], links: new Map(), keys: [], insertLinkError: null, profile: null,
-    owned: { id: 'acct-1', name: 'x' }, invite: { ok: true, userId: 'u-new' }, sub: null, invited: 0, renamed: [],
+    owned: { id: 'acct-1', name: 'x' }, invite: { ok: true, userId: 'u-new' }, sub: null, created: [], invitations: [], deletedInvitations: [],
+    admin: false, confirmed: true, hashed: 'hash-1', authCalls: [], renamed: [],
   });
 });
 
@@ -114,46 +140,47 @@ describe('parseProvisionInput (R4)', () => {
 });
 
 describe('provisionErpWorkspace', () => {
-  it('R5: email nuevo invita, renombra y enlaza', async () => {
-    const o = unwrap(await provisionErpWorkspace(input, 'https://x/cb'));
-    expect(o).toMatchObject({ accountId: 'acct-1', ownerInvited: true, created: true });
+  it('R19: email nuevo se crea sin contraseña ni token, renombra y enlaza', async () => {
+    const o = unwrap(await provisionErpWorkspace(input));
+    expect(o).toMatchObject({ accountId: 'acct-1', ownerInvited: false, created: true });
+    expect(h.created).toEqual([{ email: 'a@b.do', fullName: 'Ana' }]);
     expect(h.renamed).toEqual([['acct-1', 'Ferretería']]);
     expect(h.links.get('123')?.account_id).toBe('acct-1');
   });
 
-  it('R17: invitación fallida => invite_failed sin enlace', async () => {
+  it('R20: creación fallida => invite_failed sin enlace', async () => {
     h.invite = { ok: false, reason: 'failed' };
-    expect(await provisionErpWorkspace(input, 'x')).toEqual({ ok: false, code: 'invite_failed' });
+    expect(await provisionErpWorkspace(input)).toEqual({ ok: false, code: 'invite_failed' });
     expect(h.links.size).toBe(0);
   });
 
   it('R6: dueño sin enlace se enlaza sin renombrar ni invitar', async () => {
     h.profile = { userId: 'u1', accountId: 'acct-1' };
-    const o = unwrap(await provisionErpWorkspace(input, 'x'));
+    const o = unwrap(await provisionErpWorkspace(input));
     expect(o).toMatchObject({ ownerInvited: false, created: true });
     expect(h.renamed).toEqual([]);
-    expect(h.invited).toBe(0);
+    expect(h.created).toEqual([]);
   });
 
   it('R7: miembro no dueño => email_in_other_workspace, sin enlace/plan/clave', async () => {
     h.profile = { userId: 'u1', accountId: 'acct-9' };
     h.owned = null;
-    expect(await provisionErpWorkspace(input, 'x')).toEqual({ ok: false, code: 'email_in_other_workspace' });
+    expect(await provisionErpWorkspace(input)).toEqual({ ok: false, code: 'email_in_other_workspace' });
     expect(h.links.size + h.keys.length + subWrites().length).toBe(0);
   });
 
   it('R8: dueño enlazado a otra empresa => account_linked_elsewhere', async () => {
     h.profile = { userId: 'u1', accountId: 'acct-1' };
     h.insertLinkError = { code: '23505' };
-    expect(await provisionErpWorkspace(input, 'x')).toEqual({ ok: false, code: 'account_linked_elsewhere' });
+    expect(await provisionErpWorkspace(input)).toEqual({ ok: false, code: 'account_linked_elsewhere' });
     expect(h.keys.length + subWrites().length).toBe(0);
   });
 
   it('R9: con enlace reutiliza el workspace aunque cambie el email, sin invitar', async () => {
     h.links.set('123', { account_id: 'acct-7', api_key_id: null });
-    const o = unwrap(await provisionErpWorkspace({ ...input, ownerEmail: 'otro@b.do' }, 'x'));
+    const o = unwrap(await provisionErpWorkspace({ ...input, ownerEmail: 'otro@b.do' }));
     expect(o).toMatchObject({ accountId: 'acct-7', created: false, ownerInvited: false });
-    expect(h.invited).toBe(0);
+    expect(h.created).toEqual([]);
   });
 
   it('R10: 23505 por carrera relee el enlace y sigue', async () => {
@@ -163,7 +190,7 @@ describe('provisionErpWorkspace', () => {
     const first = h.links.get.bind(h.links);
     let n = 0;
     h.links.get = (k: string) => (n++ === 0 ? undefined : { account_id: 'acct-1', api_key_id: null }) ?? first(k);
-    const o = unwrap(await provisionErpWorkspace(input, 'x'));
+    const o = unwrap(await provisionErpWorkspace(input));
     expect(o).toMatchObject({ accountId: 'acct-1', created: false });
   });
 
@@ -172,7 +199,7 @@ describe('provisionErpWorkspace', () => {
       h.calls = [];
       h.sub = sub;
       h.links.set('123', { account_id: 'acct-1', api_key_id: null });
-      await provisionErpWorkspace(input, 'x');
+      await provisionErpWorkspace(input);
       expect(subWrites()).toHaveLength(1);
       expect(subWrites()[0].payload).toMatchObject({ account_id: 'acct-1', plan_id: 'pro', provider: 'manual', status: 'active' });
     }
@@ -181,14 +208,14 @@ describe('provisionErpWorkspace', () => {
   it.each(['active', 'past_due'])('R12: %s no se toca', async (status) => {
     h.sub = { status };
     h.links.set('123', { account_id: 'acct-1', api_key_id: null });
-    await provisionErpWorkspace(input, 'x');
+    await provisionErpWorkspace(input);
     expect(subWrites()).toHaveLength(0);
   });
 
   it('R13/R14: clave nueva con scopes exactos, solo hash, la anterior revocada', async () => {
     h.keys.push({ id: 'old' });
     h.links.set('123', { account_id: 'acct-1', api_key_id: 'old' });
-    const o = unwrap(await provisionErpWorkspace(input, 'x'));
+    const o = unwrap(await provisionErpWorkspace(input));
     const fresh = h.keys.find((k) => k.id !== 'old')!;
     expect(fresh).toMatchObject({ account_id: 'acct-1', created_by: null, name: 'Cabbity ERP', scopes: ERP_SCOPES });
     expect(JSON.stringify(fresh)).not.toContain(o.apiKey);
@@ -212,5 +239,107 @@ describe('revokeErpKey', () => {
     h.links.set('5', { account_id: 'a', api_key_id: null });
     await revokeErpKey('5');
     expect(h.calls.filter((c) => c.op !== 'select')).toEqual([]);
+  });
+});
+
+describe('parseLoginInput (R4)', () => {
+  const ok = { erp_company_id: '123', email: 'A@B.do', name: ' Ana ', role: 'agent' };
+  it('normaliza un cuerpo válido', () => {
+    expect(parseLoginInput(ok)).toEqual({ erpCompanyId: '123', email: 'a@b.do', name: 'Ana', role: 'agent' });
+    expect(parseLoginInput({ ...ok, name: null, role: 'admin' })).toMatchObject({ name: null, role: 'admin' });
+  });
+  it.each([{ erp_company_id: 'x' }, { email: 'nope' }, { role: 'owner' }, { role: undefined }])('rechaza %j', (patch) => {
+    expect(parseLoginInput({ ...ok, ...patch })).toBeNull();
+  });
+});
+
+describe('erpLoginLink', () => {
+  const login = { erpCompanyId: '123', email: 'a@b.do', name: 'Ana', role: 'agent' as const };
+  const linked = () => h.links.set('123', { account_id: 'acct-1', api_key_id: null });
+  const member = () => (h.profile = { userId: 'u1', accountId: 'acct-1' });
+
+  it('R1/R11/R16: miembro existente => URL con token_hash, next fijo y base recibida; nada se escribe', async () => {
+    linked();
+    member();
+    const o = await erpLoginLink(login, 'https://crm.test/');
+    expect(o).toEqual({
+      ok: true,
+      createdMember: false,
+      url: 'https://crm.test/auth/callback?token_hash=hash-1&type=magiclink&next=%2Finbox',
+    });
+    expect(h.created).toEqual([]);
+    expect(h.invitations).toEqual([]);
+    expect(h.calls.filter((c) => c.op !== 'select')).toEqual([]);
+  });
+
+  it('R5: sin enlace => not_linked, sin usuario ni invitación', async () => {
+    expect(await erpLoginLink(login, 'x')).toEqual({ ok: false, code: 'not_linked' });
+    expect(h.created.length + h.invitations.length + h.authCalls.length).toBe(0);
+  });
+
+  it('R6: usuario nuevo => invitación con el rol, createUser con token y sin contraseña', async () => {
+    linked();
+    const o = await erpLoginLink(login, 'https://crm.test');
+    expect(o).toMatchObject({ ok: true, createdMember: true });
+    expect(h.invitations[0]).toMatchObject({ accountId: 'acct-1', role: 'agent', createdBy: null });
+    expect(h.created[0]).toMatchObject({ email: 'a@b.do', fullName: 'Ana' });
+    expect(h.created[0].inviteToken).toEqual(expect.any(String));
+    expect(h.created[0]).not.toHaveProperty('password');
+    expect(h.deletedInvitations).toEqual([]);
+  });
+
+  it('R7: perfil de otro workspace o sin cuenta => 409 sin enlace', async () => {
+    linked();
+    for (const accountId of ['acct-9', null]) {
+      h.profile = { userId: 'u1', accountId };
+      expect(await erpLoginLink(login, 'x')).toEqual({ ok: false, code: 'email_in_other_workspace' });
+    }
+    expect(h.authCalls).toEqual([]);
+  });
+
+  it('R8: operador de plataforma => 409 aunque sea miembro', async () => {
+    linked();
+    member();
+    h.admin = true;
+    expect(await erpLoginLink(login, 'x')).toEqual({ ok: false, code: 'email_in_other_workspace' });
+    expect(h.authCalls).toEqual([]);
+  });
+
+  it('R9: sin asiento => no_seats y la invitación se borra', async () => {
+    linked();
+    h.invite = { ok: false, reason: 'rejected' };
+    expect(await erpLoginLink(login, 'x')).toEqual({ ok: false, code: 'no_seats' });
+    expect(h.deletedInvitations).toEqual(['inv-1']);
+  });
+
+  it('R10: exists => borra la invitación, relee el perfil y sigue', async () => {
+    linked();
+    h.invite = { ok: false, reason: 'exists' };
+    const first = h.profile;
+    let n = 0;
+    Object.defineProperty(h, 'profile', {
+      configurable: true,
+      get: () => (n++ === 0 ? first : { userId: 'u2', accountId: 'acct-1' }),
+      set: () => {},
+    });
+    const o = await erpLoginLink(login, 'https://crm.test');
+    expect(o).toMatchObject({ ok: true, createdMember: false });
+    expect(h.deletedInvitations).toEqual(['inv-1']);
+    Object.defineProperty(h, 'profile', { value: null, writable: true, configurable: true, enumerable: true });
+  });
+
+  it('R12: sin confirmar => confirma antes de generar el enlace', async () => {
+    linked();
+    member();
+    h.confirmed = false;
+    await erpLoginLink(login, 'x');
+    expect(h.authCalls).toEqual(['update:{"email_confirm":true}', 'generateLink']);
+  });
+
+  it('R13: generateLink sin hashed_token => login_failed', async () => {
+    linked();
+    member();
+    h.hashed = undefined;
+    expect(await erpLoginLink(login, 'x')).toEqual({ ok: false, code: 'login_failed' });
   });
 });

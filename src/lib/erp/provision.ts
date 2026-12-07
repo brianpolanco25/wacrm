@@ -14,10 +14,15 @@ import { supabaseAdmin } from '@/lib/auth/admin-client';
 import { generateApiKey } from '@/lib/api-keys/keys';
 import type { ApiScope } from '@/lib/api-keys/scopes';
 import { fail } from '@/lib/api/v1/respond';
+import { AUTH_CALLBACK_PATH } from '@/lib/auth/redirects';
+import { generateInviteToken, inviteExpiresAt } from '@/lib/auth/invitations';
+import { isPlatformAdmin } from '@/lib/auth/platform-admins';
 import {
   findAccountOwnedBy,
   findProfileByEmail,
-  inviteAuthUser,
+  createConfirmedMember,
+  deleteInvitation,
+  insertInvitation,
   loadCurrentSubscription,
   manualPlanRow,
   MAX_ACCOUNT_NAME_LENGTH,
@@ -73,7 +78,7 @@ export function parseProvisionInput(body: unknown): ProvisionInput | null {
 }
 
 export type ProvisionOutcome =
-  | { ok: true; accountId: string; apiKey: string; ownerInvited: boolean; created: boolean }
+  | { ok: true; accountId: string; apiKey: string; ownerInvited: false; created: boolean }
   | { ok: false; code: 'email_in_other_workspace' | 'account_linked_elsewhere' | 'invite_failed' };
 
 interface Link {
@@ -102,13 +107,11 @@ async function revokeKey(keyId: string, accountId: string): Promise<void> {
 }
 
 export async function provisionErpWorkspace(
-  input: ProvisionInput,
-  redirectTo: string
+  input: ProvisionInput
 ): Promise<ProvisionOutcome> {
   const admin = supabaseAdmin();
   let link = await getLink(input.erpCompanyId);
   let created = false;
-  let ownerInvited = false;
 
   if (!link) {
     let accountId: string;
@@ -118,18 +121,17 @@ export async function provisionErpWorkspace(
       if (!owned) return { ok: false, code: 'email_in_other_workspace' };
       accountId = owned.id;
     } else {
-      const invited = await inviteAuthUser({
+      // Confirmado, sin contraseña ni correo: entra por «Abrir CRM» (#2018).
+      const made = await createConfirmedMember({
         email: input.ownerEmail,
-        fullName: input.ownerName,
-        redirectTo,
+        fullName: input.ownerName ?? input.ownerEmail,
       });
       // `exists` = carrera con un registro simultáneo; reintentar cae en la rama anterior.
-      if (!invited.ok) return { ok: false, code: 'invite_failed' };
-      const owned = await findAccountOwnedBy(invited.userId);
-      if (!owned) throw new Error('invited user has no account');
+      if (!made.ok) return { ok: false, code: 'invite_failed' };
+      const owned = await findAccountOwnedBy(made.userId);
+      if (!owned) throw new Error('created user has no account');
       await renameAccount(owned.id, input.companyName);
       accountId = owned.id;
-      ownerInvited = true;
     }
 
     const { error } = await admin
@@ -142,7 +144,6 @@ export async function provisionErpWorkspace(
       // Doble clic concurrente (mismo erp_company_id) o workspace ya enlazado a otra empresa.
       link = await getLink(input.erpCompanyId);
       if (!link) return { ok: false, code: 'account_linked_elsewhere' };
-      ownerInvited = false;
     } else {
       throw error;
     }
@@ -181,7 +182,7 @@ export async function provisionErpWorkspace(
   if (linkError) throw linkError;
   if (previousKeyId) await revokeKey(previousKeyId, accountId);
 
-  return { ok: true, accountId, apiKey: key.plaintext, ownerInvited, created };
+  return { ok: true, accountId, apiKey: key.plaintext, ownerInvited: false, created };
 }
 
 /** Revoca la clave vigente del enlace; no-op si no hay. Enlace y workspace se conservan. */
@@ -195,4 +196,92 @@ export async function revokeErpKey(erpCompanyId: string): Promise<void> {
     .eq('erp_company_id', erpCompanyId)
     .eq('account_id', link.account_id);
   if (error) throw error;
+}
+
+export interface LoginInput {
+  erpCompanyId: string;
+  email: string;
+  name: string | null;
+  role: 'admin' | 'agent';
+}
+
+export function parseLoginInput(body: unknown): LoginInput | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const erpCompanyId = b.erp_company_id;
+  if (typeof erpCompanyId !== 'string' || !/^\d{1,20}$/.test(erpCompanyId)) return null;
+  const email = normalizeEmail(b.email);
+  if (!email) return null;
+  if (b.role !== 'admin' && b.role !== 'agent') return null;
+  const name =
+    typeof b.name === 'string' && b.name.trim()
+      ? b.name.trim().slice(0, MAX_ACCOUNT_NAME_LENGTH)
+      : null;
+  return { erpCompanyId, email, name, role: b.role };
+}
+
+export type LoginOutcome =
+  | { ok: true; url: string; createdMember: boolean }
+  | { ok: false; code: 'not_linked' | 'email_in_other_workspace' | 'no_seats' | 'login_failed' };
+
+/**
+ * Enlace de un solo uso para entrar a wacrm como `input.email` (feature 2018).
+ * El workspace sale SOLO de `erp_links`; nunca se mueve a nadie de cuenta ni
+ * se toca el rol de un usuario existente. No registra el token ni la URL.
+ */
+export async function erpLoginLink(input: LoginInput, baseUrl: string): Promise<LoginOutcome> {
+  const link = await getLink(input.erpCompanyId);
+  if (!link) return { ok: false, code: 'not_linked' };
+
+  let profile = await findProfileByEmail(input.email);
+  let createdMember = false;
+  if (!profile) {
+    const { token, hash } = generateInviteToken();
+    const invitation = await insertInvitation({
+      accountId: link.account_id,
+      tokenHash: hash,
+      role: input.role,
+      createdBy: null,
+      label: input.email,
+      expiresAt: inviteExpiresAt(1),
+    });
+    const made = await createConfirmedMember({
+      email: input.email,
+      fullName: input.name ?? input.email,
+      inviteToken: token,
+    });
+    if (!made.ok) {
+      await deleteInvitation(link.account_id, invitation.id);
+      if (made.reason === 'rejected') return { ok: false, code: 'no_seats' };
+      if (made.reason === 'failed') return { ok: false, code: 'login_failed' };
+      // `exists`: doble clic simultáneo; el otro ya lo creó.
+      profile = await findProfileByEmail(input.email);
+      if (!profile) return { ok: false, code: 'login_failed' };
+    } else {
+      createdMember = true;
+      profile = { userId: made.userId, accountId: link.account_id, fullName: null, email: input.email };
+    }
+  }
+  if (profile.accountId !== link.account_id || (await isPlatformAdmin(profile.userId))) {
+    return { ok: false, code: 'email_in_other_workspace' };
+  }
+
+  const admin = supabaseAdmin();
+  // Un dueño de #2002 que nunca aceptó el correo antiguo sigue sin confirmar.
+  const { data: user } = await admin.auth.admin.getUserById(profile.userId);
+  if (user?.user && !user.user.email_confirmed_at) {
+    await admin.auth.admin.updateUserById(profile.userId, { email_confirm: true });
+  }
+  const { data, error } = await admin.auth.admin.generateLink({
+    type: 'magiclink',
+    email: input.email,
+  });
+  const hashed = data?.properties?.hashed_token;
+  if (error || !hashed) return { ok: false, code: 'login_failed' };
+
+  const qs = new URLSearchParams({ token_hash: hashed, type: 'magiclink', next: '/inbox' });
+  return {
+    ok: true,
+    url: `${baseUrl.replace(/\/+$/, '')}${AUTH_CALLBACK_PATH}?${qs}`,
+    createdMember,
+  };
 }

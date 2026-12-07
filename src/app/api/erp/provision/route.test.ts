@@ -36,7 +36,7 @@ const del = (id: string, auth: string | null = `Bearer ${KEY}`) =>
 beforeEach(() => {
   vi.stubEnv('ERP_PROVISIONING_KEY', KEY);
   vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://crm.cabbity.com');
-  h.outcome = { ok: true, accountId: 'acct-1', apiKey: 'wacrm_live_secret', ownerInvited: true, created: true };
+  h.outcome = { ok: true, accountId: 'acct-1', apiKey: 'wacrm_live_secret', ownerInvited: false, created: true };
   Object.assign(h, { throws: false, provisionCalls: 0, revoked: [] });
 });
 
@@ -75,7 +75,7 @@ describe('POST', () => {
       base_url: 'https://crm.cabbity.com',
       api_key: 'wacrm_live_secret',
       scopes: ['messages:send', 'messages:read', 'templates:read', 'conversations:read', 'conversations:write'],
-      owner_invited: true,
+      owner_invited: false,
       created: true,
     });
   });

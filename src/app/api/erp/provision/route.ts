@@ -3,7 +3,6 @@
 // ERP_PROVISIONING_KEY, no con sesión (por eso no pasa por /api/v1).
 
 import { resolveInviteBaseUrl } from '@/lib/auth/invitations';
-import { authCallbackUrl, RESET_PASSWORD_PATH } from '@/lib/auth/redirects';
 import { fail, ok } from '@/lib/api/v1/respond';
 import {
   checkErpServiceAuth,
@@ -30,13 +29,10 @@ export async function POST(request: Request) {
     if (!limit.success) return fail('rate_limited', 'Rate limit exceeded', 429);
 
     const baseUrl = resolveInviteBaseUrl(request);
-    const out = await provisionErpWorkspace(
-      input,
-      authCallbackUrl(baseUrl, { next: RESET_PASSWORD_PATH })
-    );
+    const out = await provisionErpWorkspace(input);
     if (!out.ok) {
       return out.code === 'invite_failed'
-        ? fail('invite_failed', 'Could not send the invitation', 502)
+        ? fail('invite_failed', 'Could not create the owner', 502)
         : fail(out.code, CONFLICTS[out.code], 409);
     }
     return ok({

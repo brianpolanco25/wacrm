@@ -207,6 +207,34 @@ vi.mock('@/lib/whatsapp/meta-api', async (importOriginal) => {
   };
 });
 
+function seedOwner(email: string): string {
+  const userId = crypto.randomUUID();
+  const accountId = crypto.randomUUID();
+  h.db.rows('accounts').push({
+    id: accountId,
+    name: email,
+    owner_user_id: userId,
+  });
+  h.db.rows('profiles').push({
+    id: `profile-${userId}`,
+    user_id: userId,
+    account_id: accountId,
+    account_role: 'owner',
+    full_name: '',
+    email,
+  });
+  h.db.rows('subscriptions').push({
+    id: `sub-${accountId}`,
+    account_id: accountId,
+    plan_id: 'pro',
+    provider: 'paypal',
+    // 073 (s9.6): the seed is `incomplete` now, no trial.
+    status: 'incomplete',
+    provider_subscription_id: null,
+  });
+  return userId;
+}
+
 // s9.4: `inviteUserByEmail` is Supabase Auth, not PostgREST, and the fake
 // has no `auth.admin`. What matters to this suite is what it does to the
 // database: Supabase creates the auth user and `handle_new_user()` (017)
@@ -217,32 +245,8 @@ vi.mock('@/lib/whatsapp/meta-api', async (importOriginal) => {
 vi.mock('@/lib/platform/provisioning', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/platform/provisioning')>()),
   inviteAuthUser: async ({ email }: { email: string }) => {
-    const userId = crypto.randomUUID();
-    const accountId = crypto.randomUUID();
-    h.db.rows('accounts').push({
-      id: accountId,
-      name: email,
-      owner_user_id: userId,
-    });
-    h.db.rows('profiles').push({
-      id: `profile-${userId}`,
-      user_id: userId,
-      account_id: accountId,
-      account_role: 'owner',
-      full_name: '',
-      email,
-    });
-    h.db.rows('subscriptions').push({
-      id: `sub-${accountId}`,
-      account_id: accountId,
-      plan_id: 'pro',
-      provider: 'paypal',
-      // 073 (s9.6): the seed is `incomplete` now, no trial.
-      status: 'incomplete',
-      provider_subscription_id: null,
-    });
     h.invitedEmails.push(email);
-    return { ok: true, userId };
+    return { ok: true, userId: seedOwner(email) };
   },
   // i12.2: `auth.admin.createUser` is Supabase Auth too. With the invite
   // token in the metadata, `handle_new_user()` (090) finds the pending
@@ -256,8 +260,10 @@ vi.mock('@/lib/platform/provisioning', async (importOriginal) => ({
   }: {
     email: string;
     fullName: string;
-    inviteToken: string;
+    inviteToken?: string;
   }) => {
+    // #2018: sin token = dueño nuevo con cuenta propia, sin correo.
+    if (!inviteToken) return { ok: true, userId: seedOwner(email) };
     const { hashInviteToken } = await import('@/lib/auth/invitations');
     const invitation = h.db
       .rows('account_invitations')
@@ -380,6 +386,7 @@ import * as platformImpersonate from '@/app/api/platform/impersonate/route';
 import * as platformImpersonateStop from '@/app/api/platform/impersonate/stop/route';
 import * as platformAccounts from '@/app/api/platform/accounts/route';
 import * as erpProvision from '@/app/api/erp/provision/route';
+import * as erpLogin from '@/app/api/erp/login/route';
 import * as platformAccountById from '@/app/api/platform/accounts/[id]/route';
 import * as platformAccountHold from '@/app/api/platform/accounts/[id]/hold/route';
 import * as platformMetrics from '@/app/api/platform/metrics/route';
@@ -6529,6 +6536,33 @@ describe('/api/erp/provision (service role, ERP key)', () => {
     expect(first.data.created).toBe(true);
     expect(second.data).toMatchObject({ created: false, account_id: first.data.account_id });
     expect([A, B]).not.toContain(first.data.account_id);
+    expect(h.db.snapshot(A)).toEqual(beforeA);
+    expectBUnchanged(beforeB);
+  });
+
+  it('#2018: login of a member of B through the link of A => 409, nothing written', async () => {
+    extraWaivers.push(...ERP_WAIVERS);
+    vi.stubEnv('ERP_PROVISIONING_KEY', 'erp-key');
+    h.db.rows('erp_links').push({ erp_company_id: '7', account_id: A, api_key_id: null });
+    h.db.rows('profiles').push({
+      id: 'profile-b-erp',
+      user_id: 'user-b-erp',
+      account_id: B,
+      account_role: 'agent',
+      full_name: 'B',
+      email: 'b-member@erp.test',
+    });
+    const beforeA = h.db.snapshot(A);
+    const beforeB = h.db.snapshot(B);
+    const res = await erpLogin.POST(
+      new Request('http://x/api/erp/login', {
+        method: 'POST',
+        headers: { authorization: 'Bearer erp-key' },
+        body: JSON.stringify({ erp_company_id: '7', email: 'b-member@erp.test', role: 'agent' }),
+      })
+    );
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe('email_in_other_workspace');
     expect(h.db.snapshot(A)).toEqual(beforeA);
     expectBUnchanged(beforeB);
   });

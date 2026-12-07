@@ -152,17 +152,19 @@ export type CreateMemberOutcome =
  */
 export async function createConfirmedMember(params: {
   email: string;
-  password: string;
+  /** Sin contraseña: el usuario entra por enlace de un solo uso (#2018). */
+  password?: string;
   fullName: string;
-  inviteToken: string;
+  /** Sin token nace con cuenta propia (dueño nuevo, #2018). */
+  inviteToken?: string;
 }): Promise<CreateMemberOutcome> {
   const { data: result, error } = await supabaseAdmin().auth.admin.createUser({
     email: params.email,
-    password: params.password,
+    ...(params.password ? { password: params.password } : {}),
     email_confirm: true,
     user_metadata: {
       full_name: params.fullName,
-      invite_token: params.inviteToken,
+      ...(params.inviteToken ? { invite_token: params.inviteToken } : {}),
     },
   });
 
@@ -636,7 +638,7 @@ export async function insertInvitation(params: {
   accountId: string;
   tokenHash: string;
   role: 'admin' | 'agent' | 'viewer';
-  createdBy: string;
+  createdBy: string | null;
   label: string | null;
   expiresAt: Date;
 }): Promise<{ id: string; expiresAt: string }> {

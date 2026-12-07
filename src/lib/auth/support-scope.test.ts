@@ -127,6 +127,7 @@ describe('supportWriteVerdict — what the middleware does with a support cookie
     ['POST', '/api/v1/messages'],
     ['POST', '/api/erp/provision'],
     ['POST', '/api/erp/provision/c-1'],
+    ['POST', '/api/erp/login'],
     ['GET', '/api/automations/cron'],
   ])('passes %s %s untouched', (method, p) => {
     expect(supportWriteVerdict(method, p)).toBe('pass');

@@ -55,6 +55,27 @@ describe('GET /auth/callback', () => {
     });
   });
 
+  it('#2018 magiclink → session opened, 307 to /inbox', async () => {
+    const { res, location } = await get(
+      '/auth/callback?token_hash=h1&type=magiclink&next=%2Finbox'
+    );
+    expect(res.status).toBe(307);
+    expect(location).toBe('/inbox');
+    expect(h.verifyOtp).toHaveBeenCalledWith({
+      token_hash: 'h1',
+      type: 'magiclink',
+    });
+  });
+
+  it('#2018 magiclink used twice → the browser page with the error', async () => {
+    h.verifyOtp.mockResolvedValue({ data: {}, error: { code: 'otp_expired' } });
+    const { location } = await get(
+      '/auth/callback?token_hash=h1&type=magiclink&next=%2Finbox'
+    );
+    expect(location).toMatch(/^\/auth\/callback\/complete\?/);
+    expect(location).toContain('error_code=otp_expired');
+  });
+
   it('nothing → the browser page, which will read the fragment', async () => {
     const { location } = await get('/auth/callback?next=%2Freset-password');
     expect(location).toBe('/auth/callback/complete?next=%2Freset-password');

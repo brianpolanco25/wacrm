@@ -176,6 +176,7 @@ export function isMutatingMethod(method: string): method is SupportWriteMethod {
  *   /api/v1/                 public API, API-key auth, no cookies.
  *   crons                    shared-secret sweeps, no cookies.
  *   /api/erp/provision       ERP service key (#2002), no cookies.
+ *   /api/erp/login           same service key (#2018), no cookies.
  */
 const SUPPORT_SESSION_EXEMPT = [
   '/api/platform/',
@@ -185,6 +186,7 @@ const SUPPORT_SESSION_EXEMPT = [
   '/api/flows/cron',
   '/api/webhooks/cron',
   '/api/erp/provision',
+  '/api/erp/login',
 ];
 
 /**

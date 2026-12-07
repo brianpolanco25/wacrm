@@ -685,6 +685,15 @@ describe('createConfirmedMember (i12.2)', () => {
     expect(h.invite.args).toBeNull();
   });
 
+  it('without password or token sends neither (#2018)', async () => {
+    await p.createConfirmedMember({ email: 'a@b.do', fullName: 'Ana' });
+    expect(h.create.args).toEqual({
+      email: 'a@b.do',
+      email_confirm: true,
+      user_metadata: { full_name: 'Ana' },
+    });
+  });
+
   it.each([
     [{ code: 'email_exists', message: 'whatever' }],
     [{ code: 'user_already_exists', message: 'whatever' }],
