@@ -20,7 +20,11 @@ import {
   recordUsage,
 } from '@/lib/billing/enforce';
 import { isAiPausedByServiceCap } from '@/lib/billing/service-cap';
-import { AiError, type AiConfig } from './types';
+import { AiError, type AiConfig, type GenerateResult } from './types';
+import {
+  confirmCabbityLink,
+  matchCabbityLinkCode,
+} from '@/lib/integrations/cabbity-erp-link';
 import type { Entitlements } from '@/lib/billing/entitlements';
 import { loadAiToolset } from './tools/load';
 import { loadLiveData } from './tools/live';
@@ -294,88 +298,117 @@ export async function dispatchInboundToAiReply(
         ).messages
       : contextMessages;
 
-    // Ground the reply in the account's knowledge base (best-effort).
-    const knowledge = await retrieveKnowledge(
-      db,
-      accountId,
-      config,
-      latestUserMessage(messages)
-    );
-
-    // n13.3: the account's integration operations marked «use in AI», as
-    // tools. Never throws; on any failure (or none enabled) the turn runs
-    // exactly as before, with the same `generateReply` call.
-    const toolset = await loadAiToolset(db, accountId, {
-      mode: 'auto_reply',
-      entitlements,
-    });
-
-    // n13.7 R9/R10: live reads run only here, after the claim and the
-    // per-account limit — a turn that won't be answered calls nothing.
-    const turnNow = new Date();
-    const liveData =
-      toolset.tools.length > 0
-        ? await loadLiveData(db, {
-            accountId,
-            toolset,
-            conversationId,
-            now: turnNow,
-          })
-        : [];
-
-    const systemPrompt = buildSystemPrompt({
-      userPrompt: config.systemPrompt,
-      mode: 'auto_reply',
-      knowledge,
-      resumedAfterHandoff,
-      tools: toolset,
-      now: turnNow,
-      liveData,
-      voiceNotes: messages.some((m) => m.voice),
-      images: messages.some((m) => m.image),
-    });
-
-    const { text, handoff, usage, toolsUsed } = await generateReply(
-      toolset.tools.length > 0
-        ? {
-            config,
-            systemPrompt,
-            messages,
-            tools: { toolset, db, accountId },
-            grounding: { mode: 'auto_reply', liveData, conversationId },
-          }
-        : { config, systemPrompt, messages }
-    ).catch((err: unknown) => {
-      // n13.3: a later tool round failed; the earlier rounds still cost.
-      if (err instanceof AiError && err.usage) {
-        void logAiUsage(db, {
+    // #1569 R11–R16: un código `CAB-…` se confirma contra el ERP sin pasar por
+    // el modelo ni por la base de conocimiento. `null` (cuenta sin
+    // `cabbity-erp`) = camino normal.
+    const linkCode = matchCabbityLinkCode(latestUserMessage(messages));
+    const linked = linkCode
+      ? await confirmCabbityLink(db, {
           accountId,
           conversationId,
-          mode: 'auto_reply',
-          provider: config.provider,
-          model: config.model,
-          keySource: config.keySource,
-          usage: err.usage,
-        });
-      }
-      throw err;
-    });
+          inboundMessageId: args.inboundMessageId,
+          code: linkCode,
+        })
+      : null;
 
-    // Record token spend, tagged with whose key paid for it (the
-    // account's or the platform's). Fire-and-forget so it
-    // never adds latency to the customer-facing send: `logAiUsage`
-    // swallows its own errors, so the floating promise can't reject.
-    // Logged regardless of handoff — the provider call happened either
-    // way.
-    void logAiUsage(db, {
-      accountId,
-      conversationId,
-      mode: 'auto_reply',
-      provider: config.provider,
-      model: config.model,
-      keySource: config.keySource,
-      usage,
-    });
+    let generated: GenerateResult;
+    if (linked) {
+      generated = {
+        text: linked.text,
+        handoff: linked.handoff,
+        usage: null,
+        ...(linked.handoff ? { handoffNotice: linked.text } : {}),
+      };
+    } else {
+      // Ground the reply in the account's knowledge base (best-effort).
+      const knowledge = await retrieveKnowledge(
+        db,
+        accountId,
+        config,
+        latestUserMessage(messages)
+      );
+
+      // n13.3: the account's integration operations marked «use in AI», as
+      // tools. Never throws; on any failure (or none enabled) the turn runs
+      // exactly as before, with the same `generateReply` call.
+      const toolset = await loadAiToolset(db, accountId, {
+        mode: 'auto_reply',
+        entitlements,
+      });
+
+      // n13.7 R9/R10: live reads run only here, after the claim and the
+      // per-account limit — a turn that won't be answered calls nothing.
+      const turnNow = new Date();
+      const liveData =
+        toolset.tools.length > 0
+          ? await loadLiveData(db, {
+              accountId,
+              toolset,
+              conversationId,
+              now: turnNow,
+            })
+          : [];
+
+      const systemPrompt = buildSystemPrompt({
+        userPrompt: config.systemPrompt,
+        mode: 'auto_reply',
+        knowledge,
+        resumedAfterHandoff,
+        tools: toolset,
+        now: turnNow,
+        liveData,
+        voiceNotes: messages.some((m) => m.voice),
+        images: messages.some((m) => m.image),
+      });
+
+      generated = await generateReply(
+        toolset.tools.length > 0
+          ? {
+              config,
+              systemPrompt,
+              messages,
+              tools: {
+                toolset,
+                db,
+                accountId,
+                inboundMessageId: args.inboundMessageId,
+              },
+              grounding: { mode: 'auto_reply', liveData, conversationId },
+            }
+          : { config, systemPrompt, messages }
+      ).catch((err: unknown) => {
+        // n13.3: a later tool round failed; the earlier rounds still cost.
+        if (err instanceof AiError && err.usage) {
+          void logAiUsage(db, {
+            accountId,
+            conversationId,
+            mode: 'auto_reply',
+            provider: config.provider,
+            model: config.model,
+            keySource: config.keySource,
+            usage: err.usage,
+          });
+        }
+        throw err;
+      });
+
+      // Record token spend, tagged with whose key paid for it (the
+      // account's or the platform's). Fire-and-forget so it
+      // never adds latency to the customer-facing send: `logAiUsage`
+      // swallows its own errors, so the floating promise can't reject.
+      // Logged regardless of handoff — the provider call happened either
+      // way.
+      void logAiUsage(db, {
+        accountId,
+        conversationId,
+        mode: 'auto_reply',
+        provider: config.provider,
+        model: config.model,
+        keySource: config.keySource,
+        usage: generated.usage,
+      });
+    }
+    const { text, handoff, toolsUsed, handoffNotice } = generated;
 
     if (handoff || !text) {
       // The model can't (or shouldn't) answer — stop auto-replying on
@@ -442,7 +475,7 @@ export async function dispatchInboundToAiReply(
       // serious. It is an acknowledgement, not a reply — it does NOT
       // claim a reply slot and does NOT count towards `ai_replies`.
       // An empty message means the account opted out of the notice.
-      const handoffMessage = config.handoffMessage?.trim();
+      const handoffMessage = (handoffNotice ?? config.handoffMessage)?.trim();
       if (handoffMessage) {
         try {
           await engineSendText({

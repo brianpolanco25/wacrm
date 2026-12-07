@@ -49,8 +49,9 @@ export interface AiLiveRead {
 
 /** Subconjunto de JSON Schema que se manda a los tres proveedores. */
 export interface JsonSchema {
-  type: 'object' | 'string' | 'integer' | 'number' | 'boolean';
+  type: 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean';
   description?: string;
+  items?: JsonSchema;
   enum?: string[];
   properties?: Record<string, JsonSchema>;
   required?: string[];

@@ -17,6 +17,7 @@ import type {
   OutputType,
   ParamAuto,
   ParamLocation,
+  OperationParam,
   ParamNormalize,
   ParamType,
 } from '@/lib/integrations/types';
@@ -38,9 +39,11 @@ export interface IntegrationForm {
 export interface ParamRowForm {
   name: string;
   in: ParamLocation;
-  type: ParamType;
+  type: ParamType | 'array';
   required: boolean;
   description: string;
+  /** #1569: elementos de un `array`; solo catálogo, sin control en el panel. */
+  items?: OperationParam[] | null;
   /** Valores permitidos separados por comas; vacío = sin `enum`. */
   enumText: string;
   /** n13.5: `uuid` en una cabecera autogenerada; `null` en el resto. */
@@ -201,6 +204,7 @@ export function operationToForm(row: OperationRow): OperationForm {
       enumText: (p.enum ?? []).join(', '),
       auto: p.auto ?? null,
       normalize: p.normalize ?? null,
+      ...(p.items ? { items: p.items } : {}),
     })),
     outputs: row.outputs.map((o) => ({ ...o })),
     responseDescription: row.response_description ?? '',
@@ -243,9 +247,20 @@ export function operationFormToBody(form: OperationForm): FormResult {
         required: true,
         description: row.description.trim(),
         auto:
-          row.auto === 'contact_phone'
-            ? ('contact_phone' as const)
+          row.auto === 'contact_phone' || row.auto === 'inbound_message_id'
+            ? row.auto
             : ('uuid' as const),
+      });
+      continue;
+    }
+    if (row.type === 'array') {
+      params.push({
+        name: row.name.trim(),
+        in: row.in,
+        type: 'array' as const,
+        required: row.required,
+        description: row.description.trim(),
+        items: row.items ?? [],
       });
       continue;
     }

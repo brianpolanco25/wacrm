@@ -137,7 +137,12 @@ describe('auto-reply with integration tools', () => {
       entitlements: h.entitlements,
     });
     const call = h.generateReply.mock.calls[0][0];
-    expect(call.tools).toEqual({ toolset, db: h.db, accountId: ACCOUNT });
+    expect(call.tools).toEqual({
+      toolset,
+      db: h.db,
+      accountId: ACCOUNT,
+      inboundMessageId: 'msg-1',
+    });
     expect(call.systemPrompt).toContain('Tools: you can call tools');
     expect(h.engineSendText).toHaveBeenCalledTimes(1);
   });

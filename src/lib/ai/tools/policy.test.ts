@@ -82,6 +82,7 @@ describe('policyProblem / sanitizePolicy (R23, R26)', () => {
     { grounds: ['schedule'] },
     CANCEL,
     { hidden: true },
+    { requires_confirmation: true },
     { ids: { id: ['list_appointments', 'list_practitioners.membership_id'] } },
   ])('accepts %j', (p) => expect(policyProblem(p)).toBeNull());
 
@@ -90,6 +91,7 @@ describe('policyProblem / sanitizePolicy (R23, R26)', () => {
     ['an array', []],
     ['an unknown key', { grounds: ['schedule'], other: 1 }],
     ['hidden not a boolean', { hidden: 'yes' }],
+    ['requires_confirmation not a boolean', { requires_confirmation: 'yes' }],
     ['ids not an object', { ids: ['list_appointments'] }],
     ['ids empty', { ids: {} }],
     ['ids with no sources', { ids: { id: [] } }],
@@ -109,6 +111,10 @@ describe('policyProblem / sanitizePolicy (R23, R26)', () => {
     expect(sanitizePolicy({})).toBeNull();
     expect(sanitizePolicy({ hidden: false })).toBeNull();
     expect(sanitizePolicy({ hidden: true })).toEqual({ hidden: true });
+    expect(sanitizePolicy({ requires_confirmation: false })).toBeNull();
+    expect(sanitizePolicy({ requires_confirmation: true })).toEqual({
+      requires_confirmation: true,
+    });
     expect(sanitizePolicy(CANCEL)).toEqual(CANCEL);
     expect(groundsSchedule(sanitizePolicy({ grounds: ['schedule'] }))).toBe(
       true

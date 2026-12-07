@@ -882,3 +882,72 @@ describe('auto: contact_phone (#1712, R6)', () => {
     expect(!r.ok && r.field).toBe('params');
   });
 });
+
+describe('array params and inbound_message_id (#1569, R9)', () => {
+  const item = {
+    name: 'cantidad',
+    in: 'body',
+    type: 'number',
+    required: true,
+    description: 'Cantidad',
+  };
+  const array = (over: Record<string, unknown> = {}) => ({
+    name: 'lineas',
+    in: 'body',
+    type: 'array',
+    required: true,
+    description: 'Líneas',
+    items: [item],
+    ...over,
+  });
+  const op = (params: unknown[]) =>
+    validateOperationInput(
+      {
+        key: 'crear_algo',
+        name: 'Crear',
+        description: 'Crea',
+        method: 'POST',
+        path: '/x',
+        params,
+      },
+      'create'
+    );
+
+  it('accepts an array of scalar items and a wamid header', () => {
+    const r = op([
+      array(),
+      {
+        name: 'X-WhatsApp-Message-Id',
+        in: 'header',
+        type: 'string',
+        required: true,
+        description: 'wamid',
+        auto: 'inbound_message_id',
+      },
+    ]);
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.value.params?.[0].items).toEqual([item]);
+  });
+
+  it.each([
+    ['in query', array({ in: 'query' })],
+    ['empty items', array({ items: [] })],
+    ['items nested', array({ items: [array({ name: 'x' })] })],
+    ['items with a dot', array({ items: [{ ...item, name: 'a.b' }] })],
+    ['items in query', array({ items: [{ ...item, in: 'query' }] })],
+    ['items on a scalar', { ...item, name: 'n', items: [item] }],
+    ['a dotted name', array({ name: 'a.b' })],
+    ['an enum', array({ enum: ['a'] })],
+    [
+      '11 items',
+      array({
+        items: Array.from({ length: 11 }, (_, i) => ({
+          ...item,
+          name: `c${i}`,
+        })),
+      }),
+    ],
+  ])('rejects %s', (_l, p) => {
+    expect(op([p]).ok).toBe(false);
+  });
+});

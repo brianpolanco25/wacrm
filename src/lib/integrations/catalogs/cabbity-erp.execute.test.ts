@@ -66,6 +66,20 @@ function seed(
         contact_id: 'ct-1',
       },
     ],
+    messages: [
+      {
+        id: 'm-1',
+        conversation_id: CONV,
+        sender_type: 'customer',
+        message_id: 'wamid.ABC',
+      },
+      {
+        id: 'm-2',
+        conversation_id: CONV,
+        sender_type: 'agent',
+        message_id: 'wamid.AGENT',
+      },
+    ],
     integration_calls: [],
   });
 }
@@ -222,5 +236,102 @@ describe('fetchOperationDocument (R12, R13)', () => {
       ok: false,
     });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('writes: wamid, idempotency and the array body (#1569, R7–R9, R27)', () => {
+  const LINEAS = [
+    { producto_id: 7, cantidad: 10 },
+    { descripcion: 'Flete', cantidad: 1, precio: 1500 },
+  ];
+  const write = (
+    operationKey: string,
+    params: Record<string, unknown>,
+    inboundMessageId: string | null = 'm-1'
+  ) =>
+    executeIntegrationOperation(
+      db.admin as unknown as SupabaseClient,
+      {
+        accountId: ACCOUNT_A,
+        integrationSlug: 'cabbity-erp',
+        operationKey,
+        params,
+        source: 'ai',
+        conversationId: CONV,
+        inboundMessageId,
+      },
+      deps()
+    );
+
+  it('crear_proforma sends Bearer, number, wamid, a fresh UUID key and lineas as a JSON array', async () => {
+    const r = await write('crear_proforma', { cliente_id: 31, lineas: LINEAS });
+    expect(r).toMatchObject({ ok: true });
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(url).toBe(`${BASE}/assistant/proformas`);
+    expect(init.method).toBe('POST');
+    expect(headers.Authorization).toBe(`Bearer ${CREDENTIAL}`);
+    expect(headers['X-WhatsApp-Number']).toBe('18095551234');
+    expect(headers['X-WhatsApp-Message-Id']).toBe('wamid.ABC');
+    expect(headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.parse(init.body as string)).toEqual({
+      cliente_id: 31,
+      lineas: LINEAS,
+    });
+  });
+
+  it('each call gets its own Idempotency-Key', async () => {
+    await write('desvincular_whatsapp', {});
+    await write('desvincular_whatsapp', {});
+    const keys = fetchSpy.mock.calls.map(
+      ([, init]) =>
+        ((init as RequestInit).headers as Record<string, string>)[
+          'Idempotency-Key'
+        ]
+    );
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it.each([
+    ['no inbound message', null],
+    ['an unknown message id', 'm-404'],
+    ['a message that is not from the customer', 'm-2'],
+  ])('%s → not_enabled without a request (R8)', async (_l, id) => {
+    const r = await write(
+      'crear_proforma',
+      { cliente_id: 31, lineas: LINEAS },
+      id
+    );
+    expect(r).toMatchObject({ ok: false, outcome: 'not_enabled' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('a conversation of another account → not_enabled (tenancy)', async () => {
+    db = seed({ convAccount: ACCOUNT_B });
+    const r = await write('desvincular_whatsapp', {});
+    expect(r).toMatchObject({ ok: false, outcome: 'not_enabled' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('an invalid line is invalid_params and the model cannot send the headers (R9)', async () => {
+    expect(
+      await write('crear_proforma', {
+        cliente_id: 31,
+        lineas: [{ cantidad: 'x' }],
+      })
+    ).toMatchObject({ ok: false, outcome: 'invalid_params' });
+    expect(
+      await write('desvincular_whatsapp', { 'Idempotency-Key': 'mine' })
+    ).toMatchObject({ ok: false, outcome: 'invalid_params' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('the stored credential is the ciphertext, never the plain key (R26, R27)', () => {
+    const row = (db.tables.account_integrations ?? [])[0] as {
+      credential: string;
+      credential_last4: string;
+    };
+    expect(row.credential).not.toContain(CREDENTIAL);
+    expect(row.credential_last4).toBe('0001');
   });
 });

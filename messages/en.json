@@ -2953,7 +2953,9 @@
         "in_body": "Body",
         "in_header": "Header (generated)",
         "autoUuid": "The CRM generates a new UUID for every call. Flows and the AI never see or send it.",
-        "autoContactPhone": "The CRM fills in the phone number of the conversation's contact. Flows and the AI never see or send it."
+        "autoContactPhone": "The CRM fills in the phone number of the conversation's contact. Flows and the AI never see or send it.",
+        "autoInboundMessageId": "The CRM fills in the wamid of the customer message that started the turn. Flows and the AI never see or send it.",
+        "arrayFromCatalog": "List defined in the catalog; not editable here."
       },
       "outputs": {
         "name": "Name",

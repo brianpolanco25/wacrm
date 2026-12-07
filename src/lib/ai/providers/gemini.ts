@@ -206,6 +206,7 @@ export function toGeminiSchema(schema: JsonSchema): Record<string, unknown> {
     }
     out.properties = properties;
   }
+  if (schema.items) out.items = toGeminiSchema(schema.items);
   if (schema.required && schema.required.length > 0) {
     out.required = [...schema.required];
   }

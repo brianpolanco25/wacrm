@@ -37,7 +37,11 @@ export interface BuiltRequest {
   body: string | undefined;
 }
 
-export type ParamValue = string | number | boolean;
+export type ScalarValue = string | number | boolean;
+export type ParamValue = ScalarValue | Record<string, ScalarValue>[];
+
+/** #1569: máximo de elementos de un parámetro `array`. */
+export const ARRAY_PARAM_MAX = 50;
 
 export type ParamCheck =
   | { ok: true; values: Record<string, ParamValue> }
@@ -67,6 +71,8 @@ export interface BuildOptions {
   uuid?: () => string;
   /** #1712: teléfono (solo dígitos) para las cabeceras `auto: 'contact_phone'`. */
   contactPhone?: string;
+  /** #1569: `messages.message_id` del entrante para `auto: 'inbound_message_id'`. */
+  inboundMessageId?: string;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -157,6 +163,36 @@ function coerce(
   | { ok: true; value: ParamValue }
   | { ok: false; problem: 'type' | 'too_long' } {
   switch (param.type) {
+    case 'array': {
+      // shortcut: arrays solo de objetos escalares y solo en cuerpo; anidar exige ampliar R9.
+      const items = param.items ?? [];
+      if (!Array.isArray(raw) || raw.length < 1 || raw.length > ARRAY_PARAM_MAX)
+        return { ok: false, problem: 'type' };
+      const out: Record<string, ScalarValue>[] = [];
+      for (const el of raw) {
+        if (!isPlainRecord(el)) return { ok: false, problem: 'type' };
+        const names = new Set(items.map((i) => i.name));
+        if (Object.keys(el).some((k) => !names.has(k)))
+          return { ok: false, problem: 'type' };
+        const obj: Record<string, ScalarValue> = {};
+        for (const item of items) {
+          const v = Object.prototype.hasOwnProperty.call(el, item.name)
+            ? el[item.name]
+            : undefined;
+          if (isAbsent(v)) {
+            if (item.required) return { ok: false, problem: 'type' };
+            continue;
+          }
+          const c = coerce(item, v);
+          if (!c.ok) return { ok: false, problem: c.problem };
+          if (item.enum && !item.enum.includes(String(c.value)))
+            return { ok: false, problem: 'type' };
+          defineOwn(obj, item.name, c.value);
+        }
+        out.push(obj);
+      }
+      return { ok: true, value: out };
+    }
     case 'string': {
       let s: string;
       if (typeof raw === 'string') s = raw;
@@ -373,6 +409,13 @@ export function buildIntegrationRequest(
       options.contactPhone
     ) {
       headers[param.name] = options.contactPhone;
+    }
+    if (
+      param.in === 'header' &&
+      param.auto === 'inbound_message_id' &&
+      options.inboundMessageId
+    ) {
+      headers[param.name] = options.inboundMessageId;
     }
   }
 

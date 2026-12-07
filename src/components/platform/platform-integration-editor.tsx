@@ -715,11 +715,14 @@ function OperationEditor({
               <select
                 className={SELECT_CLASS}
                 value={p.type}
-                disabled={p.in === 'header'}
+                disabled={p.in === 'header' || p.type === 'array'}
                 onChange={(e) =>
                   setParam(i, { type: e.target.value as ParamType })
                 }
               >
+                {p.type === 'array' ? (
+                  <option value="array">array</option>
+                ) : null}
                 {PARAM_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {type}
@@ -780,7 +783,14 @@ function OperationEditor({
               >
                 {p.auto === 'contact_phone'
                   ? t('params.autoContactPhone')
-                  : t('params.autoUuid')}
+                  : p.auto === 'inbound_message_id'
+                    ? t('params.autoInboundMessageId')
+                    : t('params.autoUuid')}
+              </p>
+            ) : null}
+            {p.type === 'array' ? (
+              <p className="text-muted-foreground text-xs sm:col-span-12">
+                {t('params.arrayFromCatalog')}
               </p>
             ) : null}
           </div>

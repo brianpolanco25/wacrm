@@ -345,3 +345,39 @@ describe('operationFormToBody with normalize (n13.8)', () => {
     ]);
   });
 });
+
+// #1569: `auto: 'inbound_message_id'` y un `array` con `items` sobreviven a
+// abrir y guardar (si no, editar el catálogo en /platform rompería crear_proforma).
+describe('operationFormToBody keeps #1569 params', () => {
+  it('round-trips auto: inbound_message_id and an array with items', () => {
+    const wamid = {
+      name: 'X-WhatsApp-Message-Id',
+      in: 'header' as const,
+      type: 'string' as const,
+      required: true,
+      description: 'wamid',
+      auto: 'inbound_message_id' as const,
+    };
+    const lineas = {
+      name: 'lineas',
+      in: 'body' as const,
+      type: 'array' as const,
+      required: true,
+      description: 'Líneas',
+      items: [
+        {
+          name: 'cantidad',
+          in: 'body' as const,
+          type: 'number' as const,
+          required: true,
+          description: 'Cantidad',
+        },
+      ],
+    };
+    const op: OperationRow = { ...OP, params: [wamid, lineas] };
+    const form = operationToForm(op);
+    expect(form.params[0].auto).toBe('inbound_message_id');
+    const r = operationFormToBody(form);
+    expect(r.ok && r.body.params).toEqual(op.params);
+  });
+});

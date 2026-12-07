@@ -33,6 +33,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { executeIntegrationOperation } from '@/lib/integrations/execute';
 
+import { cabbityErpTerminalReply } from '@/lib/integrations/cabbity-erp-errors';
+
 import { HANDOFF_SENTINEL, aiRequestTimeoutMs } from '../defaults';
 import { generateAnthropicWithTools } from '../providers/anthropic';
 import { generateGeminiWithTools } from '../providers/gemini';
@@ -50,7 +52,9 @@ import {
   type AiUsage,
   type ChatMessage,
 } from '../types';
+import { latestUserMessage } from '../query';
 import { flattenToolArgs } from './args';
+import { isExplicitConfirmation } from './confirmation';
 import { loadPriorEvidence } from './evidence';
 import { GROUNDING_RETRY_NOTE, mentionsSchedule } from './grounding';
 import {
@@ -97,6 +101,8 @@ export interface ToolLoopArgs {
   priorEvidence?: PriorEvidence[];
   /** n13.7 R27/R28: conversación de `auto_reply`. */
   conversationId?: string | null;
+  /** #1569: `messages.id` del entrante del turno (`X-WhatsApp-Message-Id`). */
+  inboundMessageId?: string | null;
 }
 
 export interface ToolLoopDeps {
@@ -120,6 +126,8 @@ export interface ToolLoopResult {
   toolsUsed: ToolUseRecord[];
   /** n13.7 R37/R38: qué hizo la guardia del texto (no se persiste). */
   grounding?: 'retried' | 'handoff';
+  /** #1569 R23: aviso al cliente de un traspaso por error terminal del ERP. */
+  handoffNotice?: string;
 }
 
 /** R19: presupuesto del turno. Override con `AI_TOOL_BUDGET_MS`. */
@@ -364,6 +372,20 @@ export async function runToolLoop(
           'policy_requires_prior'
         );
       } else if (
+        tool.policy?.requires_confirmation &&
+        !isExplicitConfirmation(latestUserMessage(args.messages))
+      ) {
+        // #1569 R19: sin llamar ni gastar una ejecución.
+        outcome = errorPayload('confirmation_required');
+        record(tool, false, 'policy');
+        console.info(
+          '[ai tools]',
+          args.accountId,
+          tool.integrationSlug,
+          tool.operationKey,
+          'confirmation_required'
+        );
+      } else if (
         protectedIdValues(tool.declaredParams, flattenToolArgs(call.args)).some(
           ({ param, value }) =>
             !isKnownId(
@@ -398,6 +420,9 @@ export async function runToolLoop(
             ...(args.conversationId
               ? { conversationId: args.conversationId }
               : {}),
+            ...(args.inboundMessageId
+              ? { inboundMessageId: args.inboundMessageId }
+              : {}),
           });
           outcome = toolResultPayload(
             res,
@@ -407,6 +432,28 @@ export async function runToolLoop(
             new Date(now())
           );
           record(tool, res.ok);
+          // #1569 R22: error terminal del ERP; shortcut: un `if` por slug,
+          // pasar a política de integración si otra lo necesita.
+          const terminal =
+            tool.integrationSlug === 'cabbity-erp'
+              ? cabbityErpTerminalReply(res)
+              : null;
+          if (terminal) {
+            console.info(
+              '[ai tools]',
+              args.accountId,
+              tool.integrationSlug,
+              tool.operationKey,
+              terminal.category,
+              res.ok ? null : res.status
+            );
+            return {
+              text: terminal.handoff ? HANDOFF_SENTINEL : terminal.text,
+              usage,
+              toolsUsed: used,
+              ...(terminal.handoff ? { handoffNotice: terminal.text } : {}),
+            };
+          }
           const deliver = res.ok ? tool.policy?.delivers_document : undefined;
           if (res.ok && deliver) {
             // #1712: la respuesta es un archivo; el modelo no ve la URL.

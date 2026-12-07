@@ -27,7 +27,13 @@ export interface GenerateArgs {
   messages: ChatMessage[];
   /** n13.3: integration tools for this turn. Without it, or with an empty
    *  toolset, the path is exactly the one before n13.3 (R14). */
-  tools?: { toolset: AiToolset; db: SupabaseClient; accountId: string };
+  tools?: {
+    toolset: AiToolset;
+    db: SupabaseClient;
+    accountId: string;
+    /** #1569: `messages.id` del entrante del turno. */
+    inboundMessageId?: string | null;
+  };
   /** n13.7: guardias del turno con herramientas (modo, lecturas en vivo,
    *  evidencia previa del playground, conversación). Solo con `tools`. */
   grounding?: {
@@ -88,12 +94,14 @@ async function generateOnce(args: GenerateArgs): Promise<GenerateResult> {
       toolset: args.tools.toolset,
       db: args.tools.db,
       accountId: args.tools.accountId,
+      inboundMessageId: args.tools.inboundMessageId,
       ...(args.grounding ?? {}),
     });
     return {
       ...parseGeneration(looped.text, looped.usage),
       toolsUsed: looped.toolsUsed,
       ...(looped.grounding ? { grounding: looped.grounding } : {}),
+      ...(looped.handoffNotice ? { handoffNotice: looped.handoffNotice } : {}),
     };
   }
 

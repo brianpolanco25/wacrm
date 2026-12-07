@@ -13,7 +13,7 @@ export type AuthScheme = 'bearer' | 'header';
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type ParamLocation = 'path' | 'query' | 'body' | 'header';
 /** n13.5 (D2): cómo genera el ejecutor el valor de una cabecera. */
-export type ParamAuto = 'uuid' | 'contact_phone';
+export type ParamAuto = 'uuid' | 'contact_phone' | 'inbound_message_id';
 /**
  * n13.8: limpieza que hace el ejecutor sobre un valor de texto antes de
  * validarlo y enviarlo. `compact` quita guiones, espacios y puntos
@@ -40,6 +40,7 @@ export const PARAM_LOCATIONS: readonly ParamLocation[] = [
 export const PARAM_AUTOS: readonly ParamAuto[] = [
   'uuid',
   'contact_phone',
+  'inbound_message_id',
 ];
 export const PARAM_NORMALIZES: readonly ParamNormalize[] = ['compact'];
 export const PARAM_TYPES: readonly ParamType[] = [
@@ -83,15 +84,22 @@ export interface OperationAiPolicy {
    * y lo envía a la conversación como documento.
    */
   delivers_document?: { url: string; filename: string; caption?: string };
+  /**
+   * #1569: la IA solo puede ejecutarla si el último mensaje del cliente es una
+   * confirmación explícita (ver `src/lib/ai/tools/confirmation.ts`).
+   */
+  requires_confirmation?: boolean;
 }
 
 export interface OperationParam {
   name: string;
   in: ParamLocation;
-  type: ParamType;
+  /** `array` (#1569): solo en cuerpo, lista de objetos descritos en `items`. */
+  type: ParamType | 'array';
   required: boolean;
   description: string;
   enum?: string[];
+  items?: OperationParam[];
   /**
    * Solo con `in: 'header'` (n13.5, D2): el ejecutor genera el valor en
    * cada llamada; nadie (flow, IA, automatización) lo manda.

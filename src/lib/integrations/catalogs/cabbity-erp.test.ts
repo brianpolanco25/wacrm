@@ -49,7 +49,7 @@ describe('definition (R1–R5)', () => {
     expect(integration.credential_help).toContain('ASSISTANT_SERVICE_KEY');
   });
 
-  it('exactly the seven reads, mapped to the #1567 paths', () => {
+  it('exactly the 13 operations (7 reads + session + 5 writes), mapped to the #1567 paths', () => {
     expect(operations.map((o) => [o.key, o.method, o.path])).toEqual([
       ['buscar_cliente', 'GET', '/assistant/contacts'],
       [
@@ -62,6 +62,16 @@ describe('definition (R1–R5)', () => {
       ['cuentas_por_cobrar', 'GET', '/assistant/receivables'],
       ['cuentas_por_pagar', 'GET', '/assistant/payables'],
       ['buscar_producto', 'GET', '/assistant/items'],
+      ['consultar_cuenta', 'GET', '/assistant/session'],
+      ['crear_proforma', 'POST', '/assistant/proformas'],
+      [
+        'preparar_emision',
+        'POST',
+        '/assistant/proformas/{proforma_id}/confirmation',
+      ],
+      ['emitir_proforma', 'POST', '/assistant/proformas/{proforma_id}/emit'],
+      ['desvincular_whatsapp', 'POST', '/assistant/link/unlink'],
+      ['vincular_whatsapp', 'POST', '/assistant/link/confirm'],
     ]);
     expect(operations.every((o) => o.is_active)).toBe(true);
   });
@@ -72,6 +82,95 @@ describe('definition (R1–R5)', () => {
         o.params.find((p) => p.name === 'X-WhatsApp-Number')
       ).toMatchObject({ in: 'header', auto: 'contact_phone' });
     }
+  });
+
+  it('the five POSTs carry the wamid and idempotency headers as auto (R7)', () => {
+    const posts = operations.filter((o) => o.method === 'POST');
+    expect(posts).toHaveLength(5);
+    for (const o of posts) {
+      expect(
+        o.params.find((p) => p.name === 'X-WhatsApp-Message-Id')
+      ).toMatchObject({ in: 'header', auto: 'inbound_message_id' });
+      expect(o.params.find((p) => p.name === 'Idempotency-Key')).toMatchObject({
+        in: 'header',
+        auto: 'uuid',
+      });
+    }
+    for (const o of operations.filter((o) => o.method === 'GET')) {
+      expect(o.params.some((p) => p.name === 'Idempotency-Key')).toBe(false);
+    }
+  });
+
+  it('read outputs describe the real ERP shape (R1)', () => {
+    const paths = (k: string) => op(k).outputs.map((o) => o.path);
+    expect(paths('buscar_cliente')).toEqual(['data.contactos']);
+    expect(paths('buscar_producto')).toEqual(['data.productos']);
+    expect(paths('consultar_saldos_bancarios')).toEqual(['data.cuentas']);
+    for (const k of ['cuentas_por_cobrar', 'cuentas_por_pagar']) {
+      expect(paths(k)).toEqual(['data.summary', 'data.aging', 'data.mayores']);
+      expect(op(k).response_description).toContain('data.mayores[]');
+    }
+    expect(op('buscar_cliente').response_description).toContain(
+      'data.contactos[]'
+    );
+  });
+
+  it('crear_proforma takes cliente_id, lineas (array of items), tipo_pago, vence, notas (R3)', () => {
+    const p = op('crear_proforma').params.filter((x) => x.in === 'body');
+    expect(p.map((x) => [x.name, x.type, x.required])).toEqual([
+      ['cliente_id', 'integer', true],
+      ['lineas', 'array', true],
+      ['tipo_pago', 'string', false],
+      ['vence', 'string', false],
+      ['notas', 'string', false],
+    ]);
+    expect(p[1].items?.map((i) => [i.name, i.type, i.required])).toEqual([
+      ['producto_id', 'integer', false],
+      ['descripcion', 'string', false],
+      ['cantidad', 'number', true],
+      ['precio', 'number', false],
+    ]);
+    expect(p[2].enum).toEqual(['contado', 'credito']);
+    expect(op('crear_proforma').description).toMatch(/NO emite/);
+  });
+
+  it('emitir_proforma: token, comprobante enum, prior, confirmation and ids (R4, R10, R17, R18)', () => {
+    const e = op('emitir_proforma');
+    expect(e.params.find((p) => p.name === 'token_confirmacion')).toMatchObject(
+      { in: 'body', required: true }
+    );
+    expect(e.params.find((p) => p.name === 'tipo_comprobante')?.enum).toEqual([
+      'B01',
+      'B02',
+      'B14',
+      'B15',
+      'B16',
+      'E31',
+      'E32',
+      'E44',
+      'E45',
+      'E46',
+    ]);
+    expect(e.ai_policy?.requires_prior).toEqual([
+      ['crear_proforma', 'preparar_emision'],
+    ]);
+    expect(e.ai_policy?.requires_confirmation).toBe(true);
+    const ids = {
+      proforma_id: [
+        'crear_proforma.proforma_id',
+        'preparar_emision.proforma_id',
+      ],
+    };
+    expect(e.ai_policy?.ids).toEqual(ids);
+    expect(op('preparar_emision').ai_policy?.ids).toEqual(ids);
+  });
+
+  it('vincular_whatsapp is hidden and takes codigo; desvincular is offered (R5, R6)', () => {
+    expect(op('vincular_whatsapp').ai_policy?.hidden).toBe(true);
+    expect(
+      op('vincular_whatsapp').params.find((p) => p.name === 'codigo')
+    ).toMatchObject({ in: 'body', required: true });
+    expect(op('desvincular_whatsapp').ai_policy?.hidden).toBeUndefined();
   });
 
   it('policies: protected client id and PDF delivery', () => {

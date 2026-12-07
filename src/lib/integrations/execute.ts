@@ -186,6 +186,41 @@ async function loadContactPhone(
 }
 
 /**
+ * #1569: `messages.message_id` (wamid) del entrante del turno. `undefined` si
+ * falta conversación o mensaje, si la conversación no es de la cuenta, si el
+ * mensaje no es del cliente de esa conversación o si el wamid está vacío o
+ * pasa de 200 caracteres.
+ */
+async function loadInboundWamid(
+  db: SupabaseClient,
+  accountId: string,
+  conversationId?: string | null,
+  messageId?: string | null
+): Promise<string | undefined> {
+  if (!conversationId || !messageId) return undefined;
+  const { data: conv, error: convError } = await db
+    .from('conversations')
+    .select('id')
+    .eq('id', conversationId)
+    .eq('account_id', accountId)
+    .maybeSingle();
+  if (convError) throw convError;
+  if (!conv) return undefined;
+  const { data: msg, error: msgError } = await db
+    .from('messages')
+    .select('message_id')
+    .eq('id', messageId)
+    .eq('conversation_id', conversationId)
+    .eq('sender_type', 'customer')
+    .maybeSingle();
+  if (msgError) throw msgError;
+  const wamid = String(
+    (msg as { message_id?: string | null } | null)?.message_id ?? ''
+  ).trim();
+  return wamid && wamid.length <= 200 ? wamid : undefined;
+}
+
+/**
  * Ejecuta una operación del catálogo para una cuenta. Nunca lanza: todo
  * fallo es `{ ok: false, outcome }` y queda en `integration_calls`
  * (salvo una integración que no existe, que no tiene id que registrar).
@@ -200,6 +235,8 @@ export async function executeIntegrationOperation(
     source: Exclude<IntegrationCallSource, 'test'>;
     /** n13.7 R27: se guarda en `integration_calls.conversation_id`. */
     conversationId?: string | null;
+    /** #1569: `messages.id` del entrante del turno (para `X-WhatsApp-Message-Id`). */
+    inboundMessageId?: string | null;
     /** n13.7 R27: lectura en vivo → `integration_calls.ai_preload`. */
     preload?: boolean;
   },
@@ -305,11 +342,23 @@ export async function executeIntegrationOperation(
       if (!contactPhone) return finish('not_enabled', null, elapsed());
     }
 
+    // #1569: sin entrante del turno (playground, flow…) no hay wamid.
+    let inboundMessageId: string | undefined;
+    if (params.some((p) => p.auto === 'inbound_message_id')) {
+      inboundMessageId = await loadInboundWamid(
+        db,
+        input.accountId,
+        input.conversationId,
+        input.inboundMessageId
+      );
+      if (!inboundMessageId) return finish('not_enabled', null, elapsed());
+    }
+
     const built = buildIntegrationRequest(
       integration,
       { method: operation.method, path: operation.path, params },
       check.values,
-      { uuid: deps.uuid, contactPhone }
+      { uuid: deps.uuid, contactPhone, inboundMessageId }
     );
     if ('blocked' in built) return finish('blocked', null, elapsed());
 

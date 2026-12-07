@@ -160,6 +160,8 @@ export interface ProviderResult {
 
 /** Outcome of a generation call. */
 export interface GenerateResult {
+  /** #1569 R23: aviso al cliente que sustituye a `handoff_message`. */
+  handoffNotice?: string;
   /** The reply text, with any handoff sentinel stripped. */
   text: string;
   /** True when the model asked to hand off to a human (auto-reply mode). */

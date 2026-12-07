@@ -2953,7 +2953,9 @@
         "in_body": "Cuerpo",
         "in_header": "Cabecera (generada)",
         "autoUuid": "El CRM genera un UUID nuevo en cada llamada. Ni los flows ni la IA lo ven ni lo mandan.",
-        "autoContactPhone": "El CRM rellena el número de teléfono del contacto de la conversación. Ni los flows ni la IA lo ven ni lo mandan."
+        "autoContactPhone": "El CRM rellena el número de teléfono del contacto de la conversación. Ni los flows ni la IA lo ven ni lo mandan.",
+        "autoInboundMessageId": "El CRM rellena el wamid del mensaje del cliente que originó el turno. Ni los flows ni la IA lo ven ni lo mandan.",
+        "arrayFromCatalog": "Lista definida en el catálogo; no se edita aquí."
       },
       "outputs": {
         "name": "Nombre",

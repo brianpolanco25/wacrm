@@ -74,3 +74,45 @@ describe('parseRemoteError', () => {
     expect(r).toMatchObject({ field: null, requestId: null });
   });
 });
+
+describe('parseRemoteError ERP shapes (#1569, R25)', () => {
+  it('reads the flat ERP shape {error: "<code>", message}', () => {
+    expect(
+      parseRemoteError(
+        JSON.stringify({ error: 'no_encontrado', message: 'No existe\u0007.' })
+      )
+    ).toEqual({
+      code: 'no_encontrado',
+      message: 'No existe.',
+      field: null,
+      requestId: null,
+    });
+  });
+
+  it('reads the Laravel validation shape with the first field', () => {
+    expect(
+      parseRemoteError(
+        JSON.stringify({
+          message: 'The cliente id is required.',
+          errors: { cliente_id: ['x'], lineas: ['y'] },
+        })
+      )
+    ).toEqual({
+      code: 'validation_error',
+      message: 'The cliente id is required.',
+      field: 'cliente_id',
+      requestId: null,
+    });
+  });
+
+  it('rejects a flat code outside the alphabet and keeps the nested shape', () => {
+    expect(
+      parseRemoteError(JSON.stringify({ error: 'a b', message: 'x' }))
+    ).toBeNull();
+    expect(parseRemoteError(JSON.stringify({ message: 'x' }))).toBeNull();
+    expect(
+      parseRemoteError(JSON.stringify({ error: { code: 'x_y', message: 'm' } }))
+        ?.code
+    ).toBe('x_y');
+  });
+});

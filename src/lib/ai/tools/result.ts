@@ -22,7 +22,8 @@ export type LoopErrorCode =
   | 'error'
   | 'policy_requires_prior'
   | 'unverified_id'
-  | 'document_not_sent';
+  | 'document_not_sent'
+  | 'confirmation_required';
 
 export const OUTCOME_HINTS: Record<string, string> = {
   invalid_params:
@@ -49,6 +50,9 @@ export const OUTCOME_HINTS: Record<string, string> = {
   // #1712.
   document_not_sent:
     'The document could not be sent in this conversation; tell the customer and offer a human.',
+  // #1569.
+  confirmation_required:
+    'Do not do this yet. Show the customer the summary from the previous result and ask them to reply SÍ to confirm.',
   // n13.7 R30: `{tools}` se sustituye por los nombres de las que faltan.
   policy_requires_prior:
     'This action is not allowed yet. First call: {tools}, and offer the customer the alternatives in this message. The action can only be done in a later message, after the customer has seen them.',

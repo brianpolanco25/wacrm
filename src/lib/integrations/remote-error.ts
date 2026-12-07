@@ -26,7 +26,18 @@ function short(value: unknown): string | null {
   return t && t.length <= SHORT_MAX ? t : null;
 }
 
-/** `null` si el texto no es JSON o no tiene la forma esperada. */
+function cleanMessage(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const m = value.replace(CONTROL_RE, '').trim().slice(0, MESSAGE_MAX).trim();
+  return m || null;
+}
+
+/**
+ * `null` si el texto no es JSON o no tiene la forma esperada. Formas: anidada
+ * `{error:{code,message,field,request_id}}`, plana del ERP
+ * `{error:"<código>",message}` y validación de Laravel `{message,errors}`
+ * (#1569, R25).
+ */
 export function parseRemoteError(text: string): RemoteError | null {
   let parsed: unknown;
   try {
@@ -34,18 +45,32 @@ export function parseRemoteError(text: string): RemoteError | null {
   } catch {
     return null;
   }
-  if (!isRecord(parsed) || !isRecord(parsed.error)) return null;
+  if (!isRecord(parsed)) return null;
+  if (typeof parsed.error === 'string') {
+    if (!CODE_RE.test(parsed.error) || typeof parsed.message !== 'string') {
+      return null;
+    }
+    return {
+      code: parsed.error,
+      message: cleanMessage(parsed.message),
+      field: null,
+      requestId: null,
+    };
+  }
+  if (!('error' in parsed) && isRecord(parsed.errors)) {
+    return {
+      code: 'validation_error',
+      message: cleanMessage(parsed.message),
+      field: short(Object.keys(parsed.errors)[0]),
+      requestId: null,
+    };
+  }
+  if (!isRecord(parsed.error)) return null;
   const err = parsed.error;
   if (typeof err.code !== 'string' || !CODE_RE.test(err.code)) return null;
-
-  let message: string | null = null;
-  if (typeof err.message === 'string') {
-    const m = err.message.replace(CONTROL_RE, '').trim().slice(0, MESSAGE_MAX);
-    message = m.trim() || null;
-  }
   return {
     code: err.code,
-    message,
+    message: cleanMessage(err.message),
     field: short(err.field),
     requestId: short(err.request_id),
   };

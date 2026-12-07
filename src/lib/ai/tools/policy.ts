@@ -28,6 +28,7 @@ const POLICY_KEYS = [
   'hidden',
   'ids',
   'delivers_document',
+  'requires_confirmation',
 ];
 const DELIVER_KEYS = ['url', 'filename', 'caption'];
 const DELIVER_PATH_MAX = 200;
@@ -65,6 +66,12 @@ export function policyProblem(raw: unknown): string | null {
   }
   if (raw.hidden !== undefined && typeof raw.hidden !== 'boolean') {
     return 'ai_policy.hidden must be a boolean';
+  }
+  if (
+    raw.requires_confirmation !== undefined &&
+    typeof raw.requires_confirmation !== 'boolean'
+  ) {
+    return 'ai_policy.requires_confirmation must be a boolean';
   }
   if (raw.ids !== undefined) {
     const ids = raw.ids;
@@ -136,6 +143,7 @@ export function sanitizePolicy(raw: unknown): OperationAiPolicy | null {
     out.requires_prior = value.requires_prior.map((s) => [...s]);
   }
   if (value.hidden === true) out.hidden = true;
+  if (value.requires_confirmation === true) out.requires_confirmation = true;
   if (value.ids) {
     out.ids = Object.fromEntries(
       Object.entries(value.ids).map(([k, v]) => [k, [...v]])
@@ -148,6 +156,7 @@ export function sanitizePolicy(raw: unknown): OperationAiPolicy | null {
   return out.grounds ||
     out.requires_prior ||
     out.hidden ||
+    out.requires_confirmation ||
     out.ids ||
     out.delivers_document
     ? out

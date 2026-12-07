@@ -558,3 +558,71 @@ describe('isWithinBase (#1712, R13)', () => {
     expect(isWithinBase(BASE, url)).toBe(expected);
   });
 });
+
+describe('inbound_message_id header and array params (#1569, R7, R9)', () => {
+  const lineas = P({
+    name: 'lineas',
+    in: 'body',
+    type: 'array',
+    required: true,
+    items: [
+      P({ name: 'producto_id', in: 'body', type: 'integer' }),
+      P({ name: 'cantidad', in: 'body', type: 'number', required: true }),
+      P({ name: 'modo', in: 'body', enum: ['a', 'b'] }),
+    ],
+  });
+  const check = (v: unknown) => validateCallParams([lineas], { lineas: v });
+
+  it('fills the header from options.inboundMessageId', () => {
+    const header = P({
+      name: 'X-WhatsApp-Message-Id',
+      in: 'header',
+      required: true,
+      auto: 'inbound_message_id',
+    });
+    const r = buildIntegrationRequest(
+      { base_url: 'https://erp.example.com/api/v1' },
+      { method: 'POST', path: '/x', params: [header] },
+      {},
+      { inboundMessageId: 'wamid.A' }
+    );
+    expect('headers' in r && r.headers['X-WhatsApp-Message-Id']).toBe(
+      'wamid.A'
+    );
+  });
+
+  it('accepts a valid array, coerces items and ships it as a JSON array', () => {
+    const r = check([{ producto_id: '7', cantidad: '2' }, { cantidad: 1 }]);
+    expect(r).toEqual({
+      ok: true,
+      values: { lineas: [{ producto_id: 7, cantidad: 2 }, { cantidad: 1 }] },
+    });
+    const built = buildIntegrationRequest(
+      { base_url: 'https://erp.example.com/api/v1' },
+      { method: 'POST', path: '/x', params: [lineas] },
+      r.ok ? r.values : {}
+    );
+    expect('body' in built && JSON.parse(built.body ?? '')).toEqual({
+      lineas: [{ producto_id: 7, cantidad: 2 }, { cantidad: 1 }],
+    });
+  });
+
+  it.each([
+    ['0 elements', []],
+    ['51 elements', Array.from({ length: 51 }, () => ({ cantidad: 1 }))],
+    ['an extra key', [{ cantidad: 1, extra: 1 }]],
+    ['a non-numeric quantity', [{ cantidad: 'dos' }]],
+    ['a missing required item', [{ producto_id: 1 }]],
+    ['an item outside the enum', [{ cantidad: 1, modo: 'z' }]],
+    ['a non-object element', [3]],
+    ['a non-array value', 'x'],
+  ])('rejects %s', (_l, v) => {
+    expect(check(v)).toEqual({ ok: false, problem: 'type', param: 'lineas' });
+  });
+
+  it('accepts exactly 50 elements', () => {
+    expect(check(Array.from({ length: 50 }, () => ({ cantidad: 1 }))).ok).toBe(
+      true
+    );
+  });
+});

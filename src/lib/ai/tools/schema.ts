@@ -62,6 +62,22 @@ type Node =
   | { kind: 'object'; children: Map<string, Node> };
 
 function leafSchema(param: OperationParam): JsonSchema {
+  if (param.type === 'array') {
+    const items = param.items ?? [];
+    const required = items.filter((i) => i.required).map((i) => i.name);
+    const properties = Object.create(null) as Record<string, JsonSchema>;
+    for (const i of items) properties[i.name] = leafSchema(i);
+    const description = param.description?.trim();
+    return {
+      type: 'array',
+      ...(description ? { description } : {}),
+      items: {
+        type: 'object',
+        properties,
+        ...(required.length > 0 ? { required } : {}),
+      },
+    };
+  }
   const schema: JsonSchema = { type: param.type };
   let description = param.description?.trim() ?? '';
   const values = Array.isArray(param.enum) ? param.enum : [];

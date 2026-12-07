@@ -428,6 +428,7 @@ function validateParams(raw: unknown): Validation<OperationParam[]> {
           'enum',
           'auto',
           'normalize',
+          'items',
         ].includes(k)
       ) {
         return fail('params', `${where}: unknown field '${k}'`);
@@ -479,11 +480,45 @@ function validateParams(raw: unknown): Validation<OperationParam[]> {
       return fail('params', `${where}.name '${name}' is repeated`);
     }
     seen.add(name);
-    if (!PARAM_TYPES.includes(item.type as ParamType)) {
+    const isArray = item.type === 'array';
+    if (!isArray && !PARAM_TYPES.includes(item.type as ParamType)) {
       return fail(
         'params',
         `${where}.type must be string, integer, number or boolean`
       );
+    }
+    // #1569: `items` solo en un `array`; el array solo en cuerpo, sin punto.
+    if ('items' in item && item.items !== undefined && !isArray) {
+      return fail('params', `${where}: items is only allowed on an array`);
+    }
+    let items: OperationParam[] | undefined;
+    if (isArray) {
+      if (location !== 'body' || name.includes('.')) {
+        return fail(
+          'params',
+          `${where}: an array parameter must be in: 'body' with no dot in its name`
+        );
+      }
+      const inner = validateParams(item.items);
+      if (
+        !inner.ok ||
+        inner.value.length < 1 ||
+        inner.value.length > 10 ||
+        inner.value.some(
+          (p) =>
+            p.in !== 'body' ||
+            p.type === 'array' ||
+            p.auto !== undefined ||
+            p.normalize !== undefined ||
+            p.name.includes('.')
+        )
+      ) {
+        return fail(
+          'params',
+          `${where}.items must hold 1–10 scalar body parameters without dots`
+        );
+      }
+      items = inner.value;
     }
     if (typeof item.required !== 'boolean') {
       return fail('params', `${where}.required must be a boolean`);
@@ -496,7 +531,7 @@ function validateParams(raw: unknown): Validation<OperationParam[]> {
       if (!hasAuto || !PARAM_AUTOS.includes(item.auto as ParamAuto)) {
         return fail(
           'params',
-          `${where}: a header parameter needs auto: 'uuid' or 'contact_phone'`
+          `${where}: a header parameter needs auto: 'uuid', 'contact_phone' or 'inbound_message_id'`
         );
       }
       if (item.type !== 'string' || item.required !== true) {
@@ -536,7 +571,7 @@ function validateParams(raw: unknown): Validation<OperationParam[]> {
     const param: OperationParam = {
       name,
       in: location,
-      type: item.type as ParamType,
+      type: item.type as ParamType | 'array',
       required: item.required,
       description: desc,
     };
@@ -568,6 +603,7 @@ function validateParams(raw: unknown): Validation<OperationParam[]> {
     // Solo si existe: los params de n13.1 conservan su forma (R18).
     if (location === 'header') param.auto = item.auto as ParamAuto;
     if (hasNormalize) param.normalize = item.normalize as ParamNormalize;
+    if (items) param.items = items;
     out.push(param);
   }
   // Un nombre no puede ser a la vez valor y objeto (`consent` y

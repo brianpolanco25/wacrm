@@ -442,3 +442,51 @@ describe('buildAiTools — ai_policy.hidden (p16.4 D1)', () => {
     expect(buildAiTools([active], { mode: 'auto_reply' })).toEqual([]);
   });
 });
+
+describe('array params (#1569, R9)', () => {
+  it('offers lineas as an array of objects with required items', () => {
+    const schema = buildParameterSchema([
+      {
+        name: 'lineas',
+        in: 'body',
+        type: 'array',
+        required: true,
+        description: 'Líneas',
+        items: [
+          {
+            name: 'cantidad',
+            in: 'body',
+            type: 'number',
+            required: true,
+            description: 'Cantidad',
+          },
+          {
+            name: 'precio',
+            in: 'body',
+            type: 'number',
+            required: false,
+            description: 'Precio',
+          },
+        ],
+      },
+    ]);
+    expect(schema).toEqual({
+      type: 'object',
+      properties: {
+        lineas: {
+          type: 'array',
+          description: 'Líneas',
+          items: {
+            type: 'object',
+            properties: {
+              cantidad: { type: 'number', description: 'Cantidad' },
+              precio: { type: 'number', description: 'Precio' },
+            },
+            required: ['cantidad'],
+          },
+        },
+      },
+      required: ['lineas'],
+    });
+  });
+});
