@@ -379,6 +379,7 @@ import { SUPPORT_COOKIE, signSupportSession } from '@/lib/auth/impersonation';
 import * as platformImpersonate from '@/app/api/platform/impersonate/route';
 import * as platformImpersonateStop from '@/app/api/platform/impersonate/stop/route';
 import * as platformAccounts from '@/app/api/platform/accounts/route';
+import * as erpProvision from '@/app/api/erp/provision/route';
 import * as platformAccountById from '@/app/api/platform/accounts/[id]/route';
 import * as platformAccountHold from '@/app/api/platform/accounts/[id]/hold/route';
 import * as platformMetrics from '@/app/api/platform/metrics/route';
@@ -6467,4 +6468,68 @@ describe('Storage paths: encoded traversal never reaches B (m14.3)', () => {
       expectBUnchanged(before);
     }
   );
+});
+
+// ============================================================
+// Feature 2002 — /api/erp/provision (service-to-service, service role).
+// ============================================================
+
+describe('/api/erp/provision (service role, ERP key)', () => {
+  const ERP_WAIVERS: ScopeWaiver[] = [
+    {
+      table: 'erp_links',
+      op: 'select',
+      by: ['erp_company_id'],
+      reason:
+        'Resolves which workspace is this ERP company (erp_links.erp_company_id ' +
+        'is the primary key): the tenant is the answer, so there is no account ' +
+        'to filter by yet. Behind the ERP_PROVISIONING_KEY bearer.',
+    },
+    {
+      table: 'profiles',
+      op: 'select',
+      by: ['email'],
+      reason:
+        'Resolves the owner PERSON by email (findProfileByEmail) to decide ' +
+        'whether to invite or link; same lookup as the platform panel.',
+    },
+    {
+      table: 'accounts',
+      op: 'select',
+      by: ['owner_user_id'],
+      reason:
+        'Resolves the workspace owned by that user (findAccountOwnedBy); ' +
+        'idx_accounts_one_per_owner makes it one row.',
+    },
+  ];
+
+  it('provisions a third workspace twice and never touches A or B', async () => {
+    extraWaivers.push(...ERP_WAIVERS);
+    vi.stubEnv('ERP_PROVISIONING_KEY', 'erp-key');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://crm.test');
+    h.db.rows('erp_links'); // materializa la tabla antes de las fotos
+    const beforeA = h.db.snapshot(A);
+    const beforeB = h.db.snapshot(B);
+    const call = () =>
+      erpProvision.POST(
+        new Request('http://x/api/erp/provision', {
+          method: 'POST',
+          headers: { authorization: 'Bearer erp-key' },
+          body: JSON.stringify({
+            erp_company_id: '42',
+            company_name: 'Empresa ERP',
+            owner_email: 'owner@erp.test',
+          }),
+        })
+      );
+
+    const first = await (await call()).json();
+    const second = await (await call()).json();
+
+    expect(first.data.created).toBe(true);
+    expect(second.data).toMatchObject({ created: false, account_id: first.data.account_id });
+    expect([A, B]).not.toContain(first.data.account_id);
+    expect(h.db.snapshot(A)).toEqual(beforeA);
+    expectBUnchanged(beforeB);
+  });
 });

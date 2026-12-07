@@ -2744,6 +2744,16 @@ BEGIN
   END IF;
   -- /098 -----------------------------------------------------------
 
+  -- 099: the ERP link table exists and no policy lets a session in.
+  IF to_regclass('public.erp_links') IS NULL THEN
+    RAISE EXCEPTION 'public.erp_links is missing (migration 099)';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.erp_links'::regclass)
+     OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'erp_links') THEN
+    RAISE EXCEPTION 'erp_links must have RLS enabled and no policies (migration 099)';
+  END IF;
+  -- /099 -----------------------------------------------------------
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
