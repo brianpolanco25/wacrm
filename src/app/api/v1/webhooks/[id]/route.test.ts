@@ -22,7 +22,7 @@ vi.mock('@/lib/auth/api-context', () => ({
 }));
 
 import { MAX_BODY_BYTES } from '@/lib/api/v1/body';
-import { PATCH } from './route';
+import { DELETE, PATCH } from './route';
 
 const ROW = {
   id: 'wh-1',
@@ -86,6 +86,21 @@ beforeEach(() => {
     keyId: 'key-1',
     scopes: ['webhooks:manage'],
     createdBy: 'user-1',
+  });
+});
+
+describe('/api/v1/webhooks/[id] — scope', () => {
+  it('R7: sin webhooks:manage, PATCH y DELETE dan 403 forbidden y no escriben', async () => {
+    const { forbidden } = await vi.importActual<
+      typeof import('@/lib/api/v1/respond')
+    >('@/lib/api/v1/respond');
+    mocks.requireApiKey.mockRejectedValue(forbidden('missing scope webhooks:manage'));
+    const p = await PATCH(patch(JSON.stringify({ is_active: true }), 'application/json'), params);
+    const d = await DELETE(patch('', null), params);
+    expect(p.status).toBe(403);
+    expect((await p.json()).error.code).toBe('forbidden');
+    expect(d.status).toBe(403);
+    expect(mocks.state.updates).toHaveLength(0);
   });
 });
 

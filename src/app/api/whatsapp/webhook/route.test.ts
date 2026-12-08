@@ -677,6 +677,21 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1);
   });
 
+  it('R8: message.received sale antes de flujos, automatizaciones e IA', async () => {
+    await runWebhook();
+
+    const first = (f: { mock: { invocationCallOrder: number[] } }) =>
+      f.mock.invocationCallOrder[0];
+    const received = h.dispatchWebhookEvent.mock.calls.findIndex(
+      (c) => c[2] === 'message.received'
+    );
+    const at = h.dispatchWebhookEvent.mock.invocationCallOrder[received];
+    expect(received).toBeGreaterThanOrEqual(0);
+    expect(at).toBeLessThan(first(h.dispatchInboundToFlows));
+    expect(at).toBeLessThan(first(h.runAutomationsForTrigger));
+    expect(at).toBeLessThan(first(h.dispatchInboundToAiReply));
+  });
+
   it('a replayed delivery is a no-op: no unread bump, no fan-out', async () => {
     // Upsert hits the unique index and returns no row.
     h.state.messageUpsertResult = [];

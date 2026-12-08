@@ -113,6 +113,7 @@ const LITERAL_SCOPES = [
   'templates:write',
   'conversations:read',
   'conversations:write',
+  'webhooks:manage',
 ];
 const input = { erpCompanyId: '123', companyName: 'Ferretería', ownerEmail: 'a@b.do', ownerName: 'Ana' };
 const subWrites = () => h.calls.filter((c) => c.table === 'subscriptions');

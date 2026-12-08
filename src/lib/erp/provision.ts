@@ -37,6 +37,7 @@ export const ERP_SCOPES: ApiScope[] = [
   'templates:write',
   'conversations:read',
   'conversations:write',
+  'webhooks:manage',
 ];
 export const ERP_KEY_NAME = 'Cabbity ERP';
 export const ERP_PLAN_ID = 'pro';

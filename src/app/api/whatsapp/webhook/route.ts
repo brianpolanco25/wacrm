@@ -1357,6 +1357,51 @@ async function processMessage(
   // trigger installed in migration 003).
   await flagBroadcastReplyIfAny(accountId, contactRecord.id);
 
+  // message.received webhook (public API). Awaited — not fire-and-forget
+  // — because we're inside the route's `after()` block, which only keeps
+  // the function alive for promises it can see; a detached promise could
+  // be frozen before it delivers. `dispatchWebhookEvent` early-exits
+  // when the account has no matching endpoint and never throws.
+  // Va antes de flujos/IA: el entrante llega al ERP sin esperar al LLM y
+  // antes que la respuesta del bot (message.sent).
+  // (conversation.created is emitted earlier, right after the thread is
+  // opened.)
+  await dispatchWebhookEvent(supabaseAdmin(), accountId, 'message.received', {
+    conversation_id: conversation.id,
+    contact_id: contactRecord.id,
+    message_id: inboundMessageId,
+    whatsapp_message_id: message.id,
+    content_type: contentType,
+    text: contentText,
+  });
+
+  // message.interactive_reply: el toque de un botón (plantilla `button`
+  // o `interactive`) llega aparte para que un endpoint suscrito solo a
+  // este evento no reciba el texto libre. `reply_id` es el payload del
+  // botón sin alterar; `reply_title` la etiqueta visible.
+  if (interactiveReplyId) {
+    const replyTitle =
+      message.type === 'button'
+        ? (message.button?.text ?? null)
+        : (message.interactive?.button_reply?.title ??
+          message.interactive?.list_reply?.title ??
+          null);
+    await dispatchWebhookEvent(
+      supabaseAdmin(),
+      accountId,
+      'message.interactive_reply',
+      {
+        conversation_id: conversation.id,
+        contact_id: contactRecord.id,
+        whatsapp_message_id: message.id,
+        context_whatsapp_message_id: message.context?.id ?? null,
+        reply_id: interactiveReplyId,
+        reply_title: replyTitle,
+        phone: contactRecord.phone ?? null,
+      }
+    );
+  }
+
   // ============================================================
   // Flow runner dispatch.
   //
@@ -1504,49 +1549,6 @@ async function processMessage(
       ...(aiPlan.voiceNote ? { voiceNote: aiPlan.voiceNote } : {}),
       ...(aiPlan.inboundImage ? { inboundImage: aiPlan.inboundImage } : {}),
     });
-  }
-
-  // message.received webhook (public API). Awaited — not fire-and-forget
-  // — because we're inside the route's `after()` block, which only keeps
-  // the function alive for promises it can see; a detached promise could
-  // be frozen before it delivers. `dispatchWebhookEvent` early-exits
-  // when the account has no matching endpoint and never throws.
-  // (conversation.created is emitted earlier, right after the thread is
-  // opened.)
-  await dispatchWebhookEvent(supabaseAdmin(), accountId, 'message.received', {
-    conversation_id: conversation.id,
-    contact_id: contactRecord.id,
-    message_id: inboundMessageId,
-    whatsapp_message_id: message.id,
-    content_type: contentType,
-    text: contentText,
-  });
-
-  // message.interactive_reply: el toque de un botón (plantilla `button`
-  // o `interactive`) llega aparte para que un endpoint suscrito solo a
-  // este evento no reciba el texto libre. `reply_id` es el payload del
-  // botón sin alterar; `reply_title` la etiqueta visible.
-  if (interactiveReplyId) {
-    const replyTitle =
-      message.type === 'button'
-        ? (message.button?.text ?? null)
-        : (message.interactive?.button_reply?.title ??
-          message.interactive?.list_reply?.title ??
-          null);
-    await dispatchWebhookEvent(
-      supabaseAdmin(),
-      accountId,
-      'message.interactive_reply',
-      {
-        conversation_id: conversation.id,
-        contact_id: contactRecord.id,
-        whatsapp_message_id: message.id,
-        context_whatsapp_message_id: message.context?.id ?? null,
-        reply_id: interactiveReplyId,
-        reply_title: replyTitle,
-        phone: contactRecord.phone ?? null,
-      }
-    );
   }
 }
 

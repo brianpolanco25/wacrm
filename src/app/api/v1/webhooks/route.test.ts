@@ -119,6 +119,20 @@ beforeEach(() => {
 });
 
 describe('/api/v1/webhooks — the webhooks feature (fase 3 §4)', () => {
+  it('R7: una clave sin webhooks:manage recibe 403 forbidden, sin insertar ni listar', async () => {
+    const { forbidden } = await vi.importActual<
+      typeof import('@/lib/api/v1/respond')
+    >('@/lib/api/v1/respond');
+    mocks.requireApiKey.mockRejectedValue(forbidden('missing scope webhooks:manage'));
+    const post = await POST(req('POST', NEW_HOOK));
+    const get = await GET(req('GET'));
+    expect(post.status).toBe(403);
+    expect((await post.json()).error.code).toBe('forbidden');
+    expect(get.status).toBe(403);
+    expect(mocks.state.inserted).toBeNull();
+    expect(mocks.assertPlanFeature).not.toHaveBeenCalled();
+  });
+
   it('checks the feature for the key account before listing', async () => {
     const res = await GET(req('GET'));
     expect(res.status).toBe(200);
