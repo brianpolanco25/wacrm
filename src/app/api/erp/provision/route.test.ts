@@ -74,7 +74,7 @@ describe('POST', () => {
       account_id: 'acct-1',
       base_url: 'https://crm.cabbity.com',
       api_key: 'wacrm_live_secret',
-      scopes: ['messages:send', 'messages:read', 'templates:read', 'conversations:read', 'conversations:write'],
+      scopes: ['messages:send', 'messages:read', 'templates:read', 'templates:write', 'conversations:read', 'conversations:write'],
       owner_invited: false,
       created: true,
     });
