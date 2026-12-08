@@ -64,6 +64,10 @@ const STATUS_COLORS: Record<ConversationStatus, string> = {
   closed: 'bg-muted-foreground',
 };
 
+// Insignia de no leídos: círculo con el número en el acento.
+export const UNREAD_BADGE =
+  'bg-primary text-primary-foreground flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold';
+
 type InboxFilter = ConversationStatus | 'all' | 'unread' | 'unattended';
 
 export function ConversationList({
@@ -658,6 +662,7 @@ function ConversationItem({
   const contact = conversation.contact;
   const displayName = contactDisplayName(contact, t('unknown'));
   const initials = displayName.charAt(0).toUpperCase();
+  const unread = conversation.unread_count > 0;
 
   const handleClick = useCallback(() => {
     onSelect(conversation);
@@ -693,7 +698,12 @@ function ConversationItem({
       {/* Content */}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-foreground truncate text-sm font-medium">
+          <span
+            className={cn(
+              'text-foreground truncate text-sm',
+              unread ? 'font-bold' : 'font-medium'
+            )}
+          >
             {displayName}
           </span>
           <span className="text-muted-foreground shrink-0 text-[10px]">
@@ -701,12 +711,17 @@ function ConversationItem({
           </span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="text-muted-foreground truncate text-xs">
+          <p
+            className={cn(
+              'truncate text-xs',
+              unread ? 'text-foreground font-semibold' : 'text-muted-foreground'
+            )}
+          >
             {conversation.last_message_text || t('noMessagesYet')}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
-            {conversation.unread_count > 0 && (
-              <span className="bg-primary text-primary-foreground flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold">
+            {unread && (
+              <span className={UNREAD_BADGE}>
                 {conversation.unread_count}
               </span>
             )}
