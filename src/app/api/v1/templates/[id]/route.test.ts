@@ -30,17 +30,26 @@ const TPL_B = 'bbbbbbbb-0000-4000-8000-000000000001';
 
 const h = vi.hoisted(() => ({
   db: null as unknown as import('@/lib/security/fake-supabase').FakeDatabase,
+  scopes: ['templates:read', 'templates:write'] as string[],
 }));
 
 vi.mock('@/lib/auth/api-context', () => ({
-  requireApiKey: async () => ({
+  requireApiKey: async (_request: Request, scope?: string) => {
+    if (scope && !h.scopes.includes(scope)) {
+      const { forbidden } = await vi.importActual<
+        typeof import('@/lib/api/v1/respond')
+      >('@/lib/api/v1/respond');
+      throw forbidden(`missing scope ${scope}`);
+    }
+    return {
     authType: 'api_key',
     supabase: h.db.admin,
     accountId: A,
     keyId: 'key-a',
-    scopes: ['templates:read', 'templates:write'],
+    scopes: h.scopes,
     createdBy: USER_A,
-  }),
+    };
+  },
 }));
 
 vi.mock('@/lib/flows/admin-client', () => ({
@@ -166,6 +175,7 @@ function metaAccepts() {
 
 beforeEach(() => {
   h.db = seed();
+  h.scopes = ['templates:read', 'templates:write'];
   delete process.env.WHATSAPP_TEMPLATES_DRY_RUN;
 });
 
@@ -214,6 +224,30 @@ describe('GET /api/v1/templates/{id}', () => {
       params('not-a-uuid')
     );
     expect(res.status).toBe(404);
+  });
+});
+
+describe('R7: escritura sin templates:write', () => {
+  it('PATCH y DELETE con clave solo-lectura son 403 forbidden, sin Meta y con la fila intacta', async () => {
+    h.scopes = ['templates:read'];
+    const fetchMock = metaAccepts();
+    const before = JSON.stringify(h.db.rows('message_templates'));
+
+    const patch = await PATCH(
+      req('PATCH', `/api/v1/templates/${TPL_A}`, { body_text: 'Hola {{1}}' }),
+      params(TPL_A)
+    );
+    const del = await DELETE(
+      req('DELETE', `/api/v1/templates/${TPL_A}`),
+      params(TPL_A)
+    );
+
+    for (const res of [patch, del]) {
+      expect(res.status).toBe(403);
+      expect((await res.json()).error.code).toBe('forbidden');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(h.db.rows('message_templates'))).toBe(before);
   });
 });
 

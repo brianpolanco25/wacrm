@@ -25,6 +25,7 @@ const TPL_B = 'bbbbbbbb-0000-4000-8000-000000000001';
 const h = vi.hoisted(() => ({
   db: null as unknown as import('@/lib/security/fake-supabase').FakeDatabase,
   accountId: 'acct-a',
+  scopes: ['templates:read', 'templates:write'] as string[],
   emitted: [] as { accountId: string; event: string; data: unknown }[],
   // Cliente que sustituye al de la clave cuando una prueba necesita que
   // una escritura falle (`null` = el de verdad).
@@ -33,14 +34,22 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/auth/api-context', () => ({
-  requireApiKey: async () => ({
+  requireApiKey: async (_request: Request, scope?: string) => {
+    if (scope && !h.scopes.includes(scope)) {
+      const { forbidden } = await vi.importActual<
+        typeof import('@/lib/api/v1/respond')
+      >('@/lib/api/v1/respond');
+      throw forbidden(`missing scope ${scope}`);
+    }
+    return {
     authType: 'api_key',
     supabase: h.client ?? h.db.admin,
     accountId: h.accountId,
     keyId: 'key-a',
-    scopes: ['templates:read', 'templates:write'],
+    scopes: h.scopes,
     createdBy: USER_A,
-  }),
+    };
+  },
 }));
 
 vi.mock('@/lib/flows/admin-client', () => ({
@@ -162,6 +171,7 @@ function req(body?: unknown, path = '/api/v1/templates/sync'): Request {
 beforeEach(() => {
   h.db = seed();
   h.accountId = A;
+  h.scopes = ['templates:read', 'templates:write'];
   h.emitted = [];
   h.client = null;
   __resetRateLimitForTests();
@@ -175,6 +185,18 @@ afterEach(() => {
 });
 
 describe('POST /api/v1/templates/sync', () => {
+  it('R7: una clave solo-lectura recibe 403 forbidden y no llama a Meta', async () => {
+    h.scopes = ['templates:read'];
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await POST(req());
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe('forbidden');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sincroniza sin cuerpo y devuelve el recuento con los cambios de estado', async () => {
     const fetchMock = metaCatalog();
 

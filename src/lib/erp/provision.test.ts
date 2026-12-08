@@ -106,6 +106,14 @@ import {
   revokeErpKey,
 } from './provision';
 
+const LITERAL_SCOPES = [
+  'messages:send',
+  'messages:read',
+  'templates:read',
+  'templates:write',
+  'conversations:read',
+  'conversations:write',
+];
 const input = { erpCompanyId: '123', companyName: 'Ferretería', ownerEmail: 'a@b.do', ownerName: 'Ana' };
 const subWrites = () => h.calls.filter((c) => c.table === 'subscriptions');
 const unwrap = (o: Awaited<ReturnType<typeof provisionErpWorkspace>>) => {
@@ -212,12 +220,16 @@ describe('provisionErpWorkspace', () => {
     expect(subWrites()).toHaveLength(0);
   });
 
+  it('R1: ERP_SCOPES es la lista literal, con templates:write y sin contacts/webhooks/broadcasts', () => {
+    expect(ERP_SCOPES).toEqual(LITERAL_SCOPES);
+  });
+
   it('R13/R14: clave nueva con scopes exactos, solo hash, la anterior revocada', async () => {
     h.keys.push({ id: 'old' });
     h.links.set('123', { account_id: 'acct-1', api_key_id: 'old' });
     const o = unwrap(await provisionErpWorkspace(input));
     const fresh = h.keys.find((k) => k.id !== 'old')!;
-    expect(fresh).toMatchObject({ account_id: 'acct-1', created_by: null, name: 'Cabbity ERP', scopes: ERP_SCOPES });
+    expect(fresh).toMatchObject({ account_id: 'acct-1', created_by: null, name: 'Cabbity ERP', scopes: LITERAL_SCOPES });
     expect(JSON.stringify(fresh)).not.toContain(o.apiKey);
     expect(o.apiKey).toMatch(/^wacrm_live_/);
     expect(h.keys.find((k) => k.id === 'old')!.revoked_at).toBeTruthy();

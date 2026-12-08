@@ -31,7 +31,10 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/auth/api-context', () => ({
   requireApiKey: async (_request: Request, scope?: string) => {
     if (scope && !h.scopes.includes(scope)) {
-      throw new Error(`missing scope ${scope}`);
+      const { forbidden } = await vi.importActual<
+        typeof import('@/lib/api/v1/respond')
+      >('@/lib/api/v1/respond');
+      throw forbidden(`missing scope ${scope}`);
     }
     return {
       authType: 'api_key',
@@ -280,6 +283,19 @@ describe('GET /api/v1/templates', () => {
 });
 
 describe('POST /api/v1/templates', () => {
+  it('R7: una clave solo-lectura recibe 403 forbidden, sin Meta ni fila nueva', async () => {
+    h.scopes = ['templates:read'];
+    const fetchMock = metaAccepts();
+    const before = (h.db.rows('message_templates') as Row[]).length;
+
+    const res = await POST(req('POST', '/api/v1/templates', NEW_TEMPLATE));
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe('forbidden');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((h.db.rows('message_templates') as Row[]).length).toBe(before);
+  });
+
   it('valida, envía a Meta el cuerpo de componentes y guarda la fila en PENDING', async () => {
     const fetchMock = metaAccepts();
 

@@ -34,6 +34,7 @@ export const ERP_SCOPES: ApiScope[] = [
   'messages:send',
   'messages:read',
   'templates:read',
+  'templates:write',
   'conversations:read',
   'conversations:write',
 ];
