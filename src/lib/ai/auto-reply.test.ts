@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   engineSendText: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
+    /** Id of the customer's latest message; null = the trigger is the latest. */
+    latestInboundId: null as string | null,
     /** `inbound_auto_replies` (migration 051), keyed the way Postgres
      *  keys it: by message id alone. Pre-seed an entry to stand for "an
      *  automation already answered this inbound". */
@@ -187,6 +189,22 @@ vi.mock('./admin-client', () => ({
         };
         return capChain;
       }
+      if (table === 'messages') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          order: () => chain,
+          limit: () => chain,
+          maybeSingle: () =>
+            Promise.resolve({
+              data: h.state.latestInboundId
+                ? { id: h.state.latestInboundId }
+                : null,
+              error: null,
+            }),
+        };
+        return chain;
+      }
       // conversations
       const selectChain = {
         eq: (column: string, value: unknown) => {
@@ -341,6 +359,7 @@ beforeEach(() => {
     ai_autoreply_disabled: false,
     ai_reply_count: 0,
   };
+  h.state.latestInboundId = null;
   h.state.autoReplyClaims = new Map();
   h.state.claimWriteError = null;
   h.state.claimUpserts = [];
@@ -414,6 +433,29 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     const systemPrompt = h.generateReply.mock.calls[0][0]
       .systemPrompt as string;
     expect(systemPrompt).toContain('Returns accepted within 30 days.');
+  });
+
+  it('drops the reply when a newer customer message exists (no slot, no send)', async () => {
+    h.state.latestInboundId = 'msg-2';
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.generateReply).not.toHaveBeenCalled();
+    expect(h.engineSendText).not.toHaveBeenCalled();
+    expect(h.state.rpcCalls.some((c) => c.name === 'claim_ai_reply_slot')).toBe(
+      false
+    );
+  });
+
+  it('drops after generation if a newer message arrived meanwhile', async () => {
+    h.generateReply.mockImplementationOnce(async () => {
+      h.state.latestInboundId = 'msg-2';
+      return { text: 'Hello!', handoff: false };
+    });
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.generateReply).toHaveBeenCalled();
+    expect(h.engineSendText).not.toHaveBeenCalled();
+    expect(h.state.rpcCalls.some((c) => c.name === 'claim_ai_reply_slot')).toBe(
+      false
+    );
   });
 
   it('does not send when the atomic slot claim loses the race', async () => {

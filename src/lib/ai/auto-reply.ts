@@ -103,6 +103,20 @@ export async function dispatchInboundToAiReply(
   try {
     const db = supabaseAdmin();
 
+    // True when the customer's latest message is not the one that triggered
+    // this dispatch. Fails open: a read error must not silence the bot.
+    const hasNewerInbound = async () => {
+      const { data } = await db
+        .from('messages')
+        .select('id')
+        .eq('conversation_id', conversationId)
+        .eq('sender_type', 'customer')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return !!data && data.id !== args.inboundMessageId;
+    };
+
     const config = await loadAiConfig(db, accountId);
     if (!config || !config.autoReplyEnabled) return;
 
@@ -254,6 +268,10 @@ export async function dispatchInboundToAiReply(
     // makes the model repeat the promise — i.e. hand off again on every
     // «hola». Strip them, and remember that we did: the prompt below
     // tells the model to resume instead.
+    // Cheap check before paying for the model: a newer customer message has
+    // its own dispatch, which answers with the whole context.
+    if (await hasNewerInbound()) return;
+
     const context = await buildConversationContext(db, conversationId);
     const { messages: contextMessages, resumedAfterHandoff } =
       stripHandoffNotices(
@@ -525,6 +543,9 @@ export async function dispatchInboundToAiReply(
       }
       return;
     }
+
+    // A burst of messages fires one dispatch each; only the latest answers.
+    if (await hasNewerInbound()) return;
 
     // Atomically claim a reply slot: the cap check + increment happen in
     // one UPDATE, so concurrent inbounds can never overshoot the cap. If
