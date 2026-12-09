@@ -78,25 +78,30 @@ const ACCOUNT = 'acct-A';
 
 function fakeDb() {
   return {
-    from: () => {
+    from: (table: string) => {
       let updated = false;
       const q: Record<string, unknown> = {};
-      for (const m of ['select', 'eq', 'is', 'neq']) q[m] = () => q;
+      for (const m of ['select', 'eq', 'order', 'limit', 'is', 'neq'])
+        q[m] = () => q;
       q.update = (row: unknown) => {
         updated = true;
         h.updates.push(row);
         return q;
       };
-      q.maybeSingle = async () => ({
-        data: {
-          status: 'open',
-          assigned_agent_id: null,
-          ai_autoreply_disabled: false,
-          ai_reply_count: 0,
-          whatsapp_config_id: null,
-        },
-        error: null,
-      });
+      // the newer-inbound read (messages) finds nothing: the trigger is the latest
+      q.maybeSingle = async () =>
+        table === 'messages'
+          ? { data: null, error: null }
+          : {
+              data: {
+                status: 'open',
+                assigned_agent_id: null,
+                ai_autoreply_disabled: false,
+                ai_reply_count: 0,
+                whatsapp_config_id: null,
+              },
+              error: null,
+            };
       q.then = (res: (v: unknown) => unknown) =>
         res({ data: updated ? [{ id: 'conv-1' }] : null, error: null });
       return q;

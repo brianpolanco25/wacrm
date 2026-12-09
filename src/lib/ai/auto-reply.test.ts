@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
     conv: null as Record<string, unknown> | null,
     /** Id of the customer's latest message; null = the trigger is the latest. */
     latestInboundId: null as string | null,
+    /** Error the newer-inbound read resolves with. */
+    latestInboundError: null as { message: string } | null,
     /** `inbound_auto_replies` (migration 051), keyed the way Postgres
      *  keys it: by message id alone. Pre-seed an entry to stand for "an
      *  automation already answered this inbound". */
@@ -197,10 +199,10 @@ vi.mock('./admin-client', () => ({
           limit: () => chain,
           maybeSingle: () =>
             Promise.resolve({
+              error: h.state.latestInboundError,
               data: h.state.latestInboundId
                 ? { id: h.state.latestInboundId }
                 : null,
-              error: null,
             }),
         };
         return chain;
@@ -360,6 +362,7 @@ beforeEach(() => {
     ai_reply_count: 0,
   };
   h.state.latestInboundId = null;
+  h.state.latestInboundError = null;
   h.state.autoReplyClaims = new Map();
   h.state.claimWriteError = null;
   h.state.claimUpserts = [];
@@ -443,6 +446,15 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.state.rpcCalls.some((c) => c.name === 'claim_ai_reply_slot')).toBe(
       false
     );
+  });
+
+  it('fails open: still replies when the newer-inbound read errors', async () => {
+    h.state.latestInboundId = 'msg-2';
+    h.state.latestInboundError = { message: 'boom' };
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.engineSendText).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
   });
 
   it('drops after generation if a newer message arrived meanwhile', async () => {

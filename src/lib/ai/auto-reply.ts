@@ -106,7 +106,7 @@ export async function dispatchInboundToAiReply(
     // True when the customer's latest message is not the one that triggered
     // this dispatch. Fails open: a read error must not silence the bot.
     const hasNewerInbound = async () => {
-      const { data } = await db
+      const { data, error } = await db
         .from('messages')
         .select('id')
         .eq('conversation_id', conversationId)
@@ -114,6 +114,13 @@ export async function dispatchInboundToAiReply(
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
+      if (error) {
+        console.error(
+          '[ai auto-reply] newer-inbound check failed, replying:',
+          error
+        );
+        return false;
+      }
       return !!data && data.id !== args.inboundMessageId;
     };
 

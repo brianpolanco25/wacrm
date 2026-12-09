@@ -119,14 +119,18 @@ function fakeDb() {
   return {
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ['select', 'eq']) q[m] = () => q;
+      for (const m of ['select', 'eq', 'order', 'limit']) q[m] = () => q;
       for (const op of ['update', 'insert', 'upsert']) {
         q[op] = (payload: unknown) => {
           h.writes.push({ table, op, payload });
           return q;
         };
       }
-      q.maybeSingle = async () => ({ data: h.conv, error: null });
+      // the newer-inbound read (messages) finds nothing: the trigger is the latest
+      q.maybeSingle = async () =>
+        table === 'messages'
+          ? { data: null, error: null }
+          : { data: h.conv, error: null };
       return q;
     },
     rpc: async (name: string) => {

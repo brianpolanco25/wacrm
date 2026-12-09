@@ -108,19 +108,23 @@ const liveBlock = {
 
 function fakeDb() {
   return {
-    from: () => {
+    from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ['select', 'eq']) q[m] = () => q;
-      q.maybeSingle = async () => ({
-        data: {
-          status: 'open',
-          assigned_agent_id: null,
-          ai_autoreply_disabled: false,
-          ai_reply_count: 0,
-          whatsapp_config_id: null,
-        },
-        error: null,
-      });
+      for (const m of ['select', 'eq', 'order', 'limit']) q[m] = () => q;
+      // the newer-inbound read (messages) finds nothing: the trigger is the latest
+      q.maybeSingle = async () =>
+        table === 'messages'
+          ? { data: null, error: null }
+          : {
+              data: {
+                status: 'open',
+                assigned_agent_id: null,
+                ai_autoreply_disabled: false,
+                ai_reply_count: 0,
+                whatsapp_config_id: null,
+              },
+              error: null,
+            };
       return q;
     },
     rpc: async () => ({ data: true, error: null }),
