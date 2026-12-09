@@ -11,6 +11,18 @@ const base = {
 };
 
 describe('aiReplyDispatchPlan (R4–R6)', () => {
+  it('document without caption → dispatch (#2039)', () => {
+    expect(aiReplyDispatchPlan({ ...base, contentType: 'document' })).toEqual({
+      dispatch: true,
+    });
+  });
+
+  it('document consumed by a flow → no dispatch', () => {
+    expect(
+      aiReplyDispatchPlan({ ...base, contentType: 'document', flowConsumed: true })
+    ).toEqual({ dispatch: false });
+  });
+
   it('text → dispatch without voiceNote (R5)', () => {
     expect(aiReplyDispatchPlan({ ...base, inboundText: 'hola' })).toEqual({
       dispatch: true,
@@ -40,8 +52,8 @@ describe('aiReplyDispatchPlan (R4–R6)', () => {
 
   // n15.2: `image` left this list on purpose — a photo now dispatches
   // (n15.2 R1); see the n15.2 block below.
-  it('video/document without text → no dispatch (R5)', () => {
-    for (const contentType of ['video', 'document']) {
+  it('video without text → no dispatch (R5)', () => {
+    for (const contentType of ['video']) {
       expect(
         aiReplyDispatchPlan({ ...base, contentType, audioMediaId: 'm1' })
       ).toEqual({ dispatch: false });
@@ -90,7 +102,7 @@ describe('aiReplyDispatchPlan — images (n15.2, R1–R3)', () => {
     expect(aiReplyDispatchPlan({ ...base, contentType: 'image' })).toEqual({
       dispatch: false,
     });
-    for (const contentType of ['video', 'document']) {
+    for (const contentType of ['video']) {
       expect(
         aiReplyDispatchPlan({ ...base, contentType, imageMediaId: 'img1' })
       ).toEqual({ dispatch: false });

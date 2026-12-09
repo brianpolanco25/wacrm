@@ -46,8 +46,8 @@ export async function buildConversationContext(
       'id, sender_type, content_type, content_text, media_url, media_type, transcript, transcript_status',
     )
     .eq('conversation_id', conversationId)
-    .in('content_type', ['text', 'audio', 'image'])
-    .or('content_type.eq.text,content_type.eq.image,transcript_status.eq.done')
+    .in('content_type', ['text', 'audio', 'image', 'document'])
+    .or('content_type.eq.text,content_type.eq.image,content_type.eq.document,transcript_status.eq.done')
     .order('created_at', { ascending: false })
     .limit(limit)
 
@@ -67,6 +67,16 @@ export async function buildConversationContext(
           mediaUrl: m.media_url ?? null,
           mediaType: m.media_type ?? null,
         },
+      })
+      continue
+    }
+    if (m.content_type === 'document') {
+      if (m.sender_type !== 'customer') continue
+      // content_text is caption || filename; no download or parsing of the file.
+      const name = m.content_text?.trim()
+      out.push({
+        role: 'user',
+        content: `[El cliente envió un documento${name ? `: ${name}` : ''}]`,
       })
       continue
     }

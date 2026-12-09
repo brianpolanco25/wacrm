@@ -9,8 +9,8 @@ import type { InboundImageSource } from '../images/types';
  * same gates, plus the `voiceNote` the dispatcher needs to fetch it.
  * n15.2 (R1–R3): a photo with a Meta media id (`imageMediaId`, never set
  * for a sticker) dispatches with or without caption, plus the
- * `inboundImage` to fetch it. Any other media without text (sticker,
- * video, document) still does not wake the AI.
+ * `inboundImage` to fetch it. A document dispatches with or without text. Any other media
+ * without text (sticker, video) still does not wake the AI.
  */
 export function aiReplyDispatchPlan(args: {
   flowConsumed: boolean;
@@ -38,6 +38,8 @@ export function aiReplyDispatchPlan(args: {
     };
   }
   if (args.inboundText.trim()) return { dispatch: true };
+  // A document without caption/filename still wakes the AI; context.ts tells it a file arrived.
+  if (args.contentType === 'document') return { dispatch: true };
   if (args.contentType === 'audio' && args.audioMediaId) {
     return {
       dispatch: true,

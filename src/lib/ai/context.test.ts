@@ -55,6 +55,23 @@ describe('buildConversationContext', () => {
   })
 })
 
+describe('buildConversationContext — documents (#2039)', () => {
+  it('customer document becomes a marker turn; agent documents are dropped', async () => {
+    const out = await buildConversationContext(
+      fakeDb([
+        { sender_type: 'customer', content_type: 'document', content_text: null },
+        { sender_type: 'agent', content_type: 'document', content_text: 'cot.pdf' },
+        { sender_type: 'customer', content_type: 'document', content_text: 'logo.pdf' },
+      ]),
+      'conv-1',
+    )
+    expect(out).toEqual([
+      { role: 'user', content: '[El cliente envió un documento: logo.pdf]' },
+      { role: 'user', content: '[El cliente envió un documento]' },
+    ])
+  })
+})
+
 describe('buildConversationContext — voice notes (n15.1, R25)', () => {
   it('asks for text plus transcribed audio only', async () => {
     const calls: unknown[][] = []
@@ -65,11 +82,11 @@ describe('buildConversationContext — voice notes (n15.1, R25)', () => {
     expect(calls).toContainEqual([
       'in',
       'content_type',
-      ['text', 'audio', 'image'],
+      ['text', 'audio', 'image', 'document'],
     ])
     expect(calls).toContainEqual([
       'or',
-      'content_type.eq.text,content_type.eq.image,transcript_status.eq.done',
+      'content_type.eq.text,content_type.eq.image,content_type.eq.document,transcript_status.eq.done',
     ])
   })
 
