@@ -1,14 +1,15 @@
 // POST /api/erp/provision — el ERP (crecebit-backend) pide workspace + API key
 // para una de sus empresas. Servicio-a-servicio: autentica con
-// ERP_PROVISIONING_KEY, no con sesión (por eso no pasa por /api/v1).
+// ERP_PROVISIONING_KEY (o HEALTH_PROVISIONING_KEY), no con sesión (por eso no pasa por /api/v1).
 
 import { resolveInviteBaseUrl } from '@/lib/auth/invitations';
 import { fail, ok } from '@/lib/api/v1/respond';
 import {
   checkErpServiceAuth,
-  ERP_SCOPES,
+  linkId,
   parseProvisionInput,
   provisionErpWorkspace,
+  scopesFor,
 } from '@/lib/erp/provision';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
@@ -18,18 +19,18 @@ const CONFLICTS: Record<string, string> = {
 };
 
 export async function POST(request: Request) {
-  const denied = checkErpServiceAuth(request);
-  if (denied) return denied;
+  const auth = checkErpServiceAuth(request);
+  if (auth instanceof Response) return auth;
 
   try {
     const input = parseProvisionInput(await request.json().catch(() => null));
     if (!input) return fail('bad_request', 'Invalid body', 400);
 
-    const limit = checkRateLimit(`erp:provision:${input.erpCompanyId}`, RATE_LIMITS.adminAction);
+    const limit = checkRateLimit(`erp:provision:${linkId(auth.source, input.erpCompanyId)}`, RATE_LIMITS.adminAction);
     if (!limit.success) return fail('rate_limited', 'Rate limit exceeded', 429);
 
     const baseUrl = resolveInviteBaseUrl(request);
-    const out = await provisionErpWorkspace(input);
+    const out = await provisionErpWorkspace(input, auth.source);
     if (!out.ok) {
       return out.code === 'invite_failed'
         ? fail('invite_failed', 'Could not create the owner', 502)
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
       account_id: out.accountId,
       base_url: baseUrl,
       api_key: out.apiKey,
-      scopes: ERP_SCOPES,
+      scopes: scopesFor(auth.source),
       owner_invited: out.ownerInvited,
       created: out.created,
     });

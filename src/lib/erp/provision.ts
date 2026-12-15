@@ -40,21 +40,40 @@ export const ERP_SCOPES: ApiScope[] = [
   'webhooks:manage',
 ];
 export const ERP_KEY_NAME = 'Cabbity ERP';
+export const HEALTH_KEY_NAME = 'CapiSalud';
 export const ERP_PLAN_ID = 'pro';
 
-/** null = autorizado; si no, la respuesta 503/401 ya construida. */
-export function checkErpServiceAuth(request: Request): NextResponse | null {
-  const expected = process.env.ERP_PROVISIONING_KEY ?? '';
-  if (!expected) {
+/** Quién llama: cada origen tiene su clave de servicio y su propio espacio de enlaces. */
+export type ServiceSource = 'erp' | 'health';
+
+/** Health recibe además la lista de miembros (agenda del equipo en el CRM). */
+export const scopesFor = (source: ServiceSource): ApiScope[] =>
+  source === 'health' ? [...ERP_SCOPES, 'members:read'] : ERP_SCOPES;
+const keyNameFor = (source: ServiceSource) => (source === 'health' ? HEALTH_KEY_NAME : ERP_KEY_NAME);
+/** `erp_links.erp_company_id` es texto: Health se guarda con prefijo y no choca con ids del ERP. */
+export const linkId = (source: ServiceSource, id: string) => (source === 'health' ? `health:${id}` : id);
+
+const sameKey = (supplied: Buffer, expected: string) => {
+  const want = Buffer.from(expected);
+  return supplied.length === want.length && timingSafeEqual(supplied, want);
+};
+
+/** `{source}` = autorizado; si no, la respuesta 503/401 ya construida. */
+export function checkErpServiceAuth(request: Request): { source: ServiceSource } | NextResponse {
+  const keys: [ServiceSource, string][] = [
+    ['erp', process.env.ERP_PROVISIONING_KEY ?? ''],
+    ['health', process.env.HEALTH_PROVISIONING_KEY ?? ''],
+  ];
+  const configured = keys.filter(([, k]) => k);
+  if (!configured.length) {
     return fail('erp_provisioning_disabled', 'ERP provisioning is not configured', 503);
   }
   const header = request.headers.get('authorization') ?? '';
   const supplied = Buffer.from(header.startsWith('Bearer ') ? header.slice(7) : '');
-  const want = Buffer.from(expected);
-  if (supplied.length !== want.length || !timingSafeEqual(supplied, want)) {
-    return fail('unauthorized', 'Missing or invalid service key', 401);
-  }
-  return null;
+  // Se comparan todas (sin early return) para no filtrar por tiempo cuál coincidió.
+  const hits = configured.filter(([, k]) => sameKey(supplied, k));
+  if (!hits.length) return fail('unauthorized', 'Missing or invalid service key', 401);
+  return { source: hits[0][0] };
 }
 
 export interface ProvisionInput {
@@ -109,10 +128,12 @@ async function revokeKey(keyId: string, accountId: string): Promise<void> {
 }
 
 export async function provisionErpWorkspace(
-  input: ProvisionInput
+  input: ProvisionInput,
+  source: ServiceSource = 'erp'
 ): Promise<ProvisionOutcome> {
   const admin = supabaseAdmin();
-  let link = await getLink(input.erpCompanyId);
+  const id = linkId(source, input.erpCompanyId);
+  let link = await getLink(id);
   let created = false;
 
   if (!link) {
@@ -138,13 +159,13 @@ export async function provisionErpWorkspace(
 
     const { error } = await admin
       .from('erp_links')
-      .insert({ erp_company_id: input.erpCompanyId, account_id: accountId });
+      .insert({ erp_company_id: id, account_id: accountId });
     if (!error) {
       link = { account_id: accountId, api_key_id: null };
       created = true;
     } else if (error.code === '23505') {
       // Doble clic concurrente (mismo erp_company_id) o workspace ya enlazado a otra empresa.
-      link = await getLink(input.erpCompanyId);
+      link = await getLink(id);
       if (!link) return { ok: false, code: 'account_linked_elsewhere' };
     } else {
       throw error;
@@ -168,10 +189,10 @@ export async function provisionErpWorkspace(
     .insert({
       account_id: accountId,
       created_by: null,
-      name: ERP_KEY_NAME,
+      name: keyNameFor(source),
       key_prefix: key.prefix,
       key_hash: key.hash,
-      scopes: ERP_SCOPES,
+      scopes: scopesFor(source),
     })
     .select('id')
     .single();
@@ -179,7 +200,7 @@ export async function provisionErpWorkspace(
   const { error: linkError } = await admin
     .from('erp_links')
     .update({ api_key_id: row.id })
-    .eq('erp_company_id', input.erpCompanyId)
+    .eq('erp_company_id', id)
     .eq('account_id', accountId);
   if (linkError) throw linkError;
   if (previousKeyId) await revokeKey(previousKeyId, accountId);
@@ -188,14 +209,15 @@ export async function provisionErpWorkspace(
 }
 
 /** Revoca la clave vigente del enlace; no-op si no hay. Enlace y workspace se conservan. */
-export async function revokeErpKey(erpCompanyId: string): Promise<void> {
-  const link = await getLink(erpCompanyId);
+export async function revokeErpKey(erpCompanyId: string, source: ServiceSource = 'erp'): Promise<void> {
+  const id = linkId(source, erpCompanyId);
+  const link = await getLink(id);
   if (!link?.api_key_id) return;
   await revokeKey(link.api_key_id, link.account_id);
   const { error } = await supabaseAdmin()
     .from('erp_links')
     .update({ api_key_id: null })
-    .eq('erp_company_id', erpCompanyId)
+    .eq('erp_company_id', id)
     .eq('account_id', link.account_id);
   if (error) throw error;
 }
@@ -230,8 +252,12 @@ export type LoginOutcome =
  * El workspace sale SOLO de `erp_links`; nunca se mueve a nadie de cuenta ni
  * se toca el rol de un usuario existente. No registra el token ni la URL.
  */
-export async function erpLoginLink(input: LoginInput, baseUrl: string): Promise<LoginOutcome> {
-  const link = await getLink(input.erpCompanyId);
+export async function erpLoginLink(
+  input: LoginInput,
+  baseUrl: string,
+  source: ServiceSource = 'erp'
+): Promise<LoginOutcome> {
+  const link = await getLink(linkId(source, input.erpCompanyId));
   if (!link) return { ok: false, code: 'not_linked' };
 
   let profile = await findProfileByEmail(input.email);

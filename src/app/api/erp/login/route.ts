@@ -4,7 +4,7 @@
 
 import { resolveInviteBaseUrl } from '@/lib/auth/invitations';
 import { fail, ok } from '@/lib/api/v1/respond';
-import { checkErpServiceAuth, erpLoginLink, parseLoginInput } from '@/lib/erp/provision';
+import { checkErpServiceAuth, erpLoginLink, linkId, parseLoginInput } from '@/lib/erp/provision';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
 const ERRORS = {
@@ -15,17 +15,17 @@ const ERRORS = {
 } as const;
 
 export async function POST(request: Request) {
-  const denied = checkErpServiceAuth(request);
-  if (denied) return denied;
+  const auth = checkErpServiceAuth(request);
+  if (auth instanceof Response) return auth;
 
   try {
     const input = parseLoginInput(await request.json().catch(() => null));
     if (!input) return fail('bad_request', 'Invalid body', 400);
 
-    const limit = checkRateLimit(`erp:login:${input.erpCompanyId}`, RATE_LIMITS.adminAction);
+    const limit = checkRateLimit(`erp:login:${linkId(auth.source, input.erpCompanyId)}`, RATE_LIMITS.adminAction);
     if (!limit.success) return fail('rate_limited', 'Rate limit exceeded', 429);
 
-    const out = await erpLoginLink(input, resolveInviteBaseUrl(request));
+    const out = await erpLoginLink(input, resolveInviteBaseUrl(request), auth.source);
     if (!out.ok) {
       const [message, status] = ERRORS[out.code];
       return fail(out.code, message, status);

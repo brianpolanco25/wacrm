@@ -10,12 +10,12 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ erpCompanyId: string }> }
 ) {
-  const denied = checkErpServiceAuth(request);
-  if (denied) return denied;
+  const auth = checkErpServiceAuth(request);
+  if (auth instanceof Response) return auth;
 
   try {
     const { erpCompanyId } = await params;
-    if (/^\d{1,20}$/.test(erpCompanyId)) await revokeErpKey(erpCompanyId);
+    if (/^\d{1,20}$/.test(erpCompanyId)) await revokeErpKey(erpCompanyId, auth.source);
     return new NextResponse(null, { status: 204 });
   } catch (err) {
     console.error('[DELETE /api/erp/provision] failed:', err);

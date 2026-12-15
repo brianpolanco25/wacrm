@@ -98,6 +98,7 @@ vi.mock('@/lib/platform/provisioning', async (importOriginal) => ({
 }));
 
 import {
+  checkErpServiceAuth,
   ERP_SCOPES,
   erpLoginLink,
   parseLoginInput,
@@ -354,5 +355,46 @@ describe('erpLoginLink', () => {
     member();
     h.hashed = undefined;
     expect(await erpLoginLink(login, 'x')).toEqual({ ok: false, code: 'login_failed' });
+  });
+});
+
+describe('origen Health (W-1)', () => {
+  it('mismo id desde ERP y Health => dos enlaces; claves y scopes de cada origen', async () => {
+    unwrap(await provisionErpWorkspace(input));
+    h.owned = { id: 'acct-2', name: 'x' };
+    unwrap(await provisionErpWorkspace(input, 'health'));
+    expect([...h.links.keys()].sort()).toEqual(['123', 'health:123']);
+    const [erp, health] = h.keys;
+    expect(erp).toMatchObject({ name: 'Cabbity ERP', scopes: LITERAL_SCOPES });
+    expect(health).toMatchObject({ name: 'CapiSalud', scopes: [...LITERAL_SCOPES, 'members:read'] });
+  });
+
+  it('la clave de Health no ve ni revoca el enlace del ERP', async () => {
+    h.keys.push({ id: 'k1' });
+    h.links.set('123', { account_id: 'acct-1', api_key_id: 'k1' });
+    await revokeErpKey('123', 'health');
+    expect(h.keys[0].revoked_at).toBeUndefined();
+    const login = { erpCompanyId: '123', email: 'a@b.do', name: null, role: 'agent' as const };
+    expect(await erpLoginLink(login, 'http://x', 'health')).toEqual({ ok: false, code: 'not_linked' });
+    await revokeErpKey('123');
+    expect(h.keys[0].revoked_at).toBeTruthy();
+  });
+});
+
+describe('checkErpServiceAuth', () => {
+  const req = (auth?: string) => new Request('http://x', { headers: auth ? { authorization: auth } : {} });
+  it('devuelve el origen; clave vacía o ajena => 401; sin ninguna configurada => 503', () => {
+    vi.stubEnv('ERP_PROVISIONING_KEY', 'erp-k');
+    vi.stubEnv('HEALTH_PROVISIONING_KEY', 'health-k');
+    expect(checkErpServiceAuth(req('Bearer erp-k'))).toEqual({ source: 'erp' });
+    expect(checkErpServiceAuth(req('Bearer health-k'))).toEqual({ source: 'health' });
+    for (const a of [undefined, 'Bearer ', 'Bearer nope']) {
+      expect((checkErpServiceAuth(req(a)) as Response).status).toBe(401);
+    }
+    vi.stubEnv('HEALTH_PROVISIONING_KEY', '');
+    expect((checkErpServiceAuth(req('Bearer health-k')) as Response).status).toBe(401);
+    vi.stubEnv('ERP_PROVISIONING_KEY', '');
+    expect((checkErpServiceAuth(req('Bearer ')) as Response).status).toBe(503);
+    vi.unstubAllEnvs();
   });
 });
