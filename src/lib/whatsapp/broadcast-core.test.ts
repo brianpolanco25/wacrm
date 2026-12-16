@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   createBroadcast,
   deliverBroadcast,
+  mirrorBroadcastMessage,
   finalizeBroadcastStatus,
   BroadcastError,
 } from './broadcast-core';
@@ -21,6 +22,7 @@ vi.mock('@/lib/api/v1/contacts', () => ({
     (billing.findOrCreateContact as unknown as (...a: unknown[]) => unknown)(
       ...args
     ),
+  resolveAuditUserId: async () => 'owner-1',
 }));
 
 // Fase 3 §4. The billing layer is stubbed at its entry points; the real
@@ -197,6 +199,7 @@ describe('createBroadcast atomicity (#370)', () => {
     expect(plan.planned).toEqual([
       {
         recipientRowId: 'r-1',
+        contactId: 'c1',
         target: { kind: 'phone', phone: '14155550123' },
         params: [],
       },
@@ -477,6 +480,7 @@ function planOf(accountId: string, phones: string[]) {
   return {
     broadcastId: 'b-1',
     accountId,
+    whatsAppConfigId: 'cfg-1',
     templateName: 'promo',
     templateLanguage: 'en_US',
     phoneNumberId: 'pn-1',
@@ -484,6 +488,7 @@ function planOf(accountId: string, phones: string[]) {
     templateRow: null,
     planned: phones.map((phone, i) => ({
       recipientRowId: `r-${i}`,
+      contactId: `c-${i}`,
       target: { kind: 'phone' as const, phone },
       params: [],
     })),
@@ -570,6 +575,7 @@ describe('createBroadcast — destinatarios por BSUID', () => {
     expect(plan.planned).toEqual([
       {
         recipientRowId: 'r-1',
+        contactId: 'c1',
         target: { kind: 'user_id', userId: 'US.1349700000000001' },
         params: [],
       },
@@ -617,6 +623,7 @@ describe('createBroadcast — destinatarios por BSUID', () => {
     await deliverBroadcast(db, {
       broadcastId: 'b-1',
       accountId: 'acc',
+      whatsAppConfigId: 'cfg-1',
       templateName: 'promo',
       templateLanguage: 'en_US',
       phoneNumberId: 'pn-1',
@@ -625,6 +632,7 @@ describe('createBroadcast — destinatarios por BSUID', () => {
       planned: [
         {
           recipientRowId: 'r-0',
+          contactId: 'c-0',
           target: { kind: 'user_id', userId: 'US.1349700000000001' },
           params: [],
         },
@@ -641,5 +649,155 @@ describe('createBroadcast — destinatarios por BSUID', () => {
     )[0][0];
     expect(args.recipient).toBe('US.1349700000000001');
     expect(args.to).toBeUndefined();
+  });
+});
+
+// ============================================================
+// Espejo de la difusión en el chat (#2083).
+// ============================================================
+
+/** Stub que graba escrituras a `conversations` y `messages`. */
+function mirrorDb(opts: {
+  existingConversation?: string | null;
+  messageError?: { message: string } | null;
+} = {}) {
+  const w = {
+    convInserts: [] as Record<string, unknown>[],
+    convUpdates: [] as { row: Record<string, unknown>; filters: [string, unknown][] }[],
+    msgUpserts: [] as { row: Record<string, unknown>; options: unknown }[],
+  };
+  const database = {
+    from(table: string) {
+      const filters: [string, unknown][] = [];
+      let updateRow: Record<string, unknown> | null = null;
+      const chain: Record<string, unknown> = {
+        select: () => chain,
+        order: () => chain,
+        limit: () =>
+          Promise.resolve({
+            data: opts.existingConversation
+              ? [{ id: opts.existingConversation }]
+              : [],
+            error: null,
+          }),
+        single: () => Promise.resolve({ data: { id: 'conv-new' }, error: null }),
+        eq: (col: string, val: unknown) => {
+          filters.push([col, val]);
+          return chain;
+        },
+        insert: (row: Record<string, unknown>) => {
+          if (table === 'conversations') w.convInserts.push(row);
+          return chain;
+        },
+        update: (row: Record<string, unknown>) => {
+          updateRow = row;
+          return chain;
+        },
+        upsert: (row: Record<string, unknown>, options: unknown) => {
+          if (table === 'messages') w.msgUpserts.push({ row, options });
+          return Promise.resolve({ error: opts.messageError ?? null });
+        },
+        then: (resolve: (r: { error: null }) => unknown) => {
+          if (updateRow && table === 'conversations')
+            w.convUpdates.push({ row: updateRow, filters });
+          return resolve({ error: null });
+        },
+      };
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+  return { db: database, w };
+}
+
+const MIRROR_INPUT = {
+  accountId: 'acc',
+  contactId: 'c1',
+  whatsAppConfigId: 'cfg-1',
+  templateName: 'promo',
+  templateRow: {
+    body_text: 'Hola {{1}}',
+  } as unknown as import('@/types').MessageTemplate,
+  params: ['Ana'],
+  waMessageId: 'wamid.X',
+};
+
+describe('mirrorBroadcastMessage (#2083)', () => {
+  it('conversación existente: upsert idempotente del mensaje de plantilla', async () => {
+    const { db, w } = mirrorDb({ existingConversation: 'conv-1' });
+    await mirrorBroadcastMessage(db, { ...MIRROR_INPUT, senderId: 'u1' });
+    expect(w.convInserts).toHaveLength(0);
+    expect(w.msgUpserts[0].row).toMatchObject({
+      conversation_id: 'conv-1',
+      sender_type: 'agent',
+      content_type: 'template',
+      content_text: 'Hola Ana',
+      template_name: 'promo',
+      message_id: 'wamid.X',
+      status: 'sent',
+      sender_id: 'u1',
+    });
+    expect(w.msgUpserts[0].options).toEqual({
+      onConflict: 'conversation_id,message_id',
+      ignoreDuplicates: true,
+    });
+  });
+
+  it('sin conversación la crea sellada con el número y cuelga el mensaje', async () => {
+    const { db, w } = mirrorDb();
+    await mirrorBroadcastMessage(db, MIRROR_INPUT);
+    expect(w.convInserts[0]).toMatchObject({
+      account_id: 'acc',
+      contact_id: 'c1',
+      whatsapp_config_id: 'cfg-1',
+    });
+    expect(w.msgUpserts[0].row.conversation_id).toBe('conv-new');
+    expect(w.msgUpserts[0].row).not.toHaveProperty('sender_id');
+  });
+
+  it('actualiza last_message_* acotado por account_id', async () => {
+    const { db, w } = mirrorDb({ existingConversation: 'conv-1' });
+    await mirrorBroadcastMessage(db, MIRROR_INPUT);
+    expect(w.convUpdates[0].row).toMatchObject({
+      last_message_text: 'Hola Ana',
+    });
+    expect(w.convUpdates[0].filters).toContainEqual(['account_id', 'acc']);
+  });
+
+  it('un error al insertar el mensaje no lanza', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { db } = mirrorDb({
+      existingConversation: 'conv-1',
+      messageError: { message: 'boom' },
+    });
+    await expect(
+      mirrorBroadcastMessage(db, MIRROR_INPUT)
+    ).resolves.toBeUndefined();
+    spy.mockRestore();
+  });
+});
+
+describe('deliverBroadcast — espejo (#2083)', () => {
+  function deliverMirrorDb() {
+    const { db: m, w } = mirrorDb({ existingConversation: 'conv-1' });
+    const { db: d } = deliverDb();
+    const db = {
+      from: (t: string) =>
+        t === 'messages' || t === 'conversations' ? m.from(t) : d.from(t),
+    } as unknown as SupabaseClient;
+    return { db, w };
+  }
+
+  it('un envío aceptado deja su mensaje con el wamid', async () => {
+    const { db, w } = deliverMirrorDb();
+    await deliverBroadcast(db, planOf('acc', ['14155550123']));
+    expect(w.msgUpserts).toHaveLength(1);
+    expect(w.msgUpserts[0].row.message_id).toBe('wamid.1');
+  });
+
+  it('un envío rechazado por Meta no deja espejo', async () => {
+    billing.sendTemplateMessage.mockRejectedValue(new Error('Meta said no'));
+    const { db, w } = deliverMirrorDb();
+    await deliverBroadcast(db, planOf('acc', ['14155550123']));
+    expect(w.msgUpserts).toHaveLength(0);
   });
 });

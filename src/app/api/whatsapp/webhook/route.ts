@@ -2,6 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, after } from 'next/server';
 import { supabaseAdmin } from '@/lib/auth/admin-client';
 import { decrypt } from '@/lib/whatsapp/encryption';
+import {
+  formatMetaStatusError,
+  type MetaStatusError,
+} from '@/lib/whatsapp/meta-status-error';
 import { downloadMedia } from '@/lib/whatsapp/meta-api';
 import { resolveInboundMediaUrl } from '@/lib/whatsapp/inbound-media-url';
 import { normalizePhone } from '@/lib/whatsapp/phone-utils';
@@ -164,6 +168,8 @@ interface WhatsAppStatus {
    * no lo traen. Se registra en `message_charges` (migración 075).
    */
   pricing?: WhatsAppStatusPricing;
+  /** Motivo del fallo (solo en `failed`). */
+  errors?: MetaStatusError[];
 }
 
 interface WhatsAppWebhookEntry {
@@ -856,6 +862,10 @@ async function handleStatusUpdate(
       update.sent_at = tsIso;
     if (status.status === 'delivered') update.delivered_at = tsIso;
     if (status.status === 'read') update.read_at = tsIso;
+    if (status.status === 'failed') {
+      const msg = formatMetaStatusError(status.errors);
+      if (msg) update.error_message = msg;
+    }
 
     const { error: recUpdateErr } = await supabaseAdmin()
       .from('broadcast_recipients')

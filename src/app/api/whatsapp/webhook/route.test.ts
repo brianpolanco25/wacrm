@@ -1905,6 +1905,44 @@ describe('una entrega con un elemento malo no pierde el resto (p16.1 A3/A4)', ()
     });
   });
 
+  it('failed con errors guarda `Meta <code>: <title>` en error_message', async () => {
+    h.state.statusRecipientRows = [
+      { id: 'rcpt-1', status: 'sent', contact_id: 'contact-1' },
+    ];
+    await run([
+      msgChange(
+        [],
+        [
+          {
+            id: 'wamid.OUT',
+            status: 'failed',
+            timestamp: '1700000000',
+            errors: [{ code: 131049, title: 'Not delivered' }],
+          },
+        ]
+      ),
+    ]);
+    expect(h.state.recipientUpdates[0].values).toMatchObject({
+      status: 'failed',
+      error_message: 'Meta 131049: Not delivered',
+    });
+  });
+
+  it('failed sin errors no escribe error_message', async () => {
+    h.state.statusRecipientRows = [
+      { id: 'rcpt-1', status: 'sent', contact_id: 'contact-1' },
+    ];
+    await run([
+      msgChange(
+        [],
+        [{ id: 'wamid.OUT', status: 'failed', timestamp: '1700000000' }]
+      ),
+    ]);
+    expect(h.state.recipientUpdates[0].values).not.toHaveProperty(
+      'error_message'
+    );
+  });
+
   it('una entry sin `changes` no impide procesar la siguiente', async () => {
     await POST({
       text: async () =>

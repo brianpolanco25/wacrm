@@ -11,12 +11,14 @@ import { resolveTemplateHeaderMedia } from '@/lib/whatsapp/outbound-media';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
+import { isRecipientNotAllowedError } from '@/lib/whatsapp/phone-utils';
 import {
-  sanitizePhoneForMeta,
-  isValidE164,
-  phoneVariants,
-  isRecipientNotAllowedError,
-} from '@/lib/whatsapp/phone-utils';
+  recipientAttempts,
+  resolveRecipient,
+  RecipientError,
+  type ResolvedRecipient,
+} from '@/lib/whatsapp/recipient';
+import { mirrorBroadcastMessage } from '@/lib/whatsapp/broadcast-core';
 import {
   checkRateLimit,
   rateLimitResponse,
@@ -26,6 +28,7 @@ import { assertQuota, recordUsage } from '@/lib/billing/enforce';
 
 interface BroadcastResult {
   phone: string;
+  contact_id?: string;
   status: 'sent' | 'failed';
   whatsapp_message_id?: string;
   error?: string;
@@ -142,7 +145,11 @@ async function outstandingRecipients(
  * shape is what actually fixes that.
  */
 interface NewRecipient {
-  phone: string;
+  /** Contacto del panel; sin él (forma legacy) no hay espejo en el chat. */
+  contact_id?: string;
+  phone?: string | null;
+  /** BSUID: se usa solo si no hay teléfono marcable. */
+  wa_user_id?: string | null;
   /** Body variable values, one per {{N}}. Legacy field. */
   params?: string[];
   /**
@@ -293,18 +300,45 @@ export async function POST(request: Request) {
     }
     const templateRow = resolvedTemplate.row;
 
+    // Solo los contactos de esta cuenta reciben espejo (R14): el envío
+    // no depende de esto, pero no se escribe en la conversación ajena.
+    const contactIds = [
+      ...new Set(
+        recipients
+          .map((r) => r.contact_id)
+          .filter((id): id is string => typeof id === 'string' && !!id)
+      ),
+    ];
+    const ownContacts = new Set<string>();
+    if (contactIds.length > 0) {
+      const { data: own } = await supabase
+        .from('contacts')
+        .select('id')
+        .eq('account_id', accountId)
+        .in('id', contactIds);
+      for (const c of own ?? []) ownContacts.add(c.id as string);
+    }
+
     const results: BroadcastResult[] = [];
     let sentCount = 0;
     let failedCount = 0;
 
     for (const recipient of recipients) {
-      const sanitized = sanitizePhoneForMeta(recipient.phone);
-
-      if (!isValidE164(sanitized)) {
-        results.push({
+      const phone = recipient.phone ?? '';
+      const contact_id = recipient.contact_id;
+      let target: ResolvedRecipient;
+      try {
+        target = resolveRecipient({
           phone: recipient.phone,
+          wa_user_id: recipient.wa_user_id,
+        });
+      } catch (err) {
+        if (!(err instanceof RecipientError)) throw err;
+        results.push({
+          phone,
+          contact_id,
           status: 'failed',
-          error: 'Invalid phone number format',
+          error: 'No valid phone number or WhatsApp user id on contact',
         });
         failedCount++;
         continue;
@@ -330,7 +364,8 @@ export async function POST(request: Request) {
         );
       } catch (error) {
         results.push({
-          phone: recipient.phone,
+          phone,
+          contact_id,
           status: 'failed',
           error: error instanceof Error ? error.message : 'Unknown error',
         });
@@ -338,18 +373,17 @@ export async function POST(request: Request) {
         continue;
       }
 
-      // Retry with phone variants on "not in allowed list" so numbers
-      // that differ only in a trunk-prefix 0 still reach recipients.
-      const variants = phoneVariants(sanitized);
+      // Por teléfono, variantes de prefijo troncal ante "not in allowed
+      // list"; por BSUID, un único intento.
       let sentMessageId: string | null = null;
       let lastError: string | null = null;
 
-      for (const variant of variants) {
+      for (const attempt of recipientAttempts(target)) {
         try {
           const result = await sendTemplateMessage({
             phoneNumberId: config.phone_number_id,
             accessToken,
-            to: variant,
+            ...attempt,
             templateName: template_name,
             language: resolvedTemplate.language,
             template: templateRow ?? undefined,
@@ -373,18 +407,32 @@ export async function POST(request: Request) {
 
       if (sentMessageId) {
         results.push({
-          phone: recipient.phone,
+          phone,
+          contact_id,
           status: 'sent',
           whatsapp_message_id: sentMessageId,
         });
         sentCount++;
+        if (contact_id && ownContacts.has(contact_id)) {
+          await mirrorBroadcastMessage(supabaseAdmin(), {
+            accountId,
+            contactId: contact_id,
+            whatsAppConfigId: config.id,
+            templateName: template_name,
+            templateRow,
+            params: recipient.params ?? [],
+            waMessageId: sentMessageId,
+            senderId: userId,
+          });
+        }
       } else {
         console.error(
-          `Failed to send broadcast to ${recipient.phone}:`,
+          `Failed to send broadcast to ${phone || contact_id}:`,
           lastError
         );
         results.push({
-          phone: recipient.phone,
+          phone,
+          contact_id,
           status: 'failed',
           error: lastError || 'Unknown error',
         });

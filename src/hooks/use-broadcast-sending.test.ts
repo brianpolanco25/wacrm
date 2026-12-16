@@ -5,6 +5,8 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ accountId: 'acct' }) }));
 
 import {
   fetchBroadcastRecipients,
+  resultFor,
+  toBatchRecipients,
   resolveAudience,
 } from './use-broadcast-sending';
 
@@ -153,5 +155,37 @@ describe('fetchBroadcastRecipients', () => {
     }));
     const { client } = fakeSupabase({ broadcast_recipients });
     expect(await fetchBroadcastRecipients(client, 'b1')).toHaveLength(2500);
+  });
+});
+
+describe('toBatchRecipients / resultFor (#2083)', () => {
+  it('no filtra: manda phone y wa_user_id con contact_id y params', () => {
+    const out = toBatchRecipients([
+      {
+        template_params: ['A'],
+        contact: { id: 'c1', phone: '+18095550101', wa_user_id: null },
+      },
+      {
+        template_params: ['B'],
+        contact: { id: 'c2', phone: null, wa_user_id: 'US.1349700000000001' },
+      },
+    ]);
+    expect(out).toEqual([
+      { contact_id: 'c1', phone: '+18095550101', wa_user_id: null, params: ['A'] },
+      {
+        contact_id: 'c2',
+        phone: null,
+        wa_user_id: 'US.1349700000000001',
+        params: ['B'],
+      },
+    ]);
+  });
+
+  it('empareja por contact_id aunque dos resultados compartan phone vacío', () => {
+    const results = [
+      { phone: '', contact_id: 'c1', status: 'sent' as const },
+      { phone: '', contact_id: 'c2', status: 'failed' as const, error: 'x' },
+    ];
+    expect(resultFor(results, 'c2')?.error).toBe('x');
   });
 });

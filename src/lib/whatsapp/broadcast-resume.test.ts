@@ -210,6 +210,7 @@ function recipient(
 ) {
   return {
     id,
+    contact_id: `c-${id}`,
     template_params: params,
     contact: phone ? { phone } : null,
   };
@@ -242,11 +243,13 @@ describe('planBroadcastResume', () => {
     expect(plan.planned).toEqual([
       {
         recipientRowId: 'r1',
+        contactId: 'c-r1',
         target: { kind: 'phone', phone: '15551234567' },
         params: ['A123', 'Friday'],
       },
       {
         recipientRowId: 'r2',
+        contactId: 'c-r2',
         target: { kind: 'phone', phone: '15559876543' },
         params: ['B456', 'Monday'],
       },
@@ -254,6 +257,32 @@ describe('planBroadcastResume', () => {
     expect(plan.accessToken).toBe('decrypted:tok');
     expect(remaining).toBe(0);
     expect(unsendable).toBe(0);
+  });
+
+  it('un contacto con solo BSUID se planifica por user_id (#2083 R6)', async () => {
+    const { plan } = await planBroadcastResume(
+      planDb({
+        broadcast: BROADCAST,
+        config: CONFIG,
+        recipients: [
+          {
+            id: 'r1',
+            contact_id: 'c-bsuid',
+            template_params: [],
+            contact: { phone: null, wa_user_id: 'US.1349700000000001' },
+          },
+        ],
+      }),
+      'acct-1',
+      'bc-1',
+      'pending'
+    );
+    expect(plan.planned[0].target).toEqual({
+      kind: 'user_id',
+      userId: 'US.1349700000000001',
+    });
+    expect(plan.planned[0].contactId).toBe('c-bsuid');
+    expect(plan.whatsAppConfigId).toBe('cfg-1');
   });
 
   it('scopes to failed rows when retrying, and to both for "all"', async () => {

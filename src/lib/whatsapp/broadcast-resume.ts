@@ -134,6 +134,7 @@ interface ContactIdentityRow {
 
 interface RecipientRow {
   id: string;
+  contact_id: string;
   template_params: unknown;
   contact: ContactIdentityRow | ContactIdentityRow[] | null;
 }
@@ -188,7 +189,7 @@ export async function planBroadcastResume(
   const statuses = scopeStatuses(scope);
   const { data: rawRows, error: recError } = await db
     .from('broadcast_recipients')
-    .select('id, template_params, contact:contacts(phone, wa_user_id)')
+    .select('id, contact_id, template_params, contact:contacts(phone, wa_user_id)')
     .eq('broadcast_id', broadcastId)
     .in('status', statuses)
     // Oldest first, so repeated capped passes chew through the backlog
@@ -294,6 +295,7 @@ export async function planBroadcastResume(
     // never taken from the request. It scopes the fan-out (fase 2) and
     // `deliverBroadcast` bills it (fase 3).
     accountId,
+    whatsAppConfigId: config.id,
     templateName: broadcast.template_name,
     templateLanguage: resolvedTemplate.language,
     phoneNumberId: config.phone_number_id,
@@ -301,6 +303,7 @@ export async function planBroadcastResume(
     templateRow: resolvedTemplate.row,
     planned: slice.map(({ row, target }) => ({
       recipientRowId: row.id,
+      contactId: row.contact_id,
       target,
       params: Array.isArray(row.template_params)
         ? row.template_params.filter((p): p is string => typeof p === 'string')

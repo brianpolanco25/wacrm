@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { BATCH_SEND_ATTEMPTS, batchRetryDelayMs } from '@/lib/broadcast-retry';
 import { Contact, MessageTemplate } from '@/types';
+import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder';
 
 export type CustomFieldOperator = 'is' | 'is_not' | 'contains';
 
@@ -83,9 +84,40 @@ function sleep(ms: number) {
 
 interface BroadcastApiResult {
   phone: string;
+  contact_id?: string;
   status: 'sent' | 'failed';
   whatsapp_message_id?: string;
   error?: string;
+}
+
+/**
+ * Lote para `/api/whatsapp/broadcast`. No filtra: el servidor decide si el
+ * contacto es alcanzable (teléfono o BSUID) y devuelve su motivo si no.
+ */
+export function toBatchRecipients(
+  batch: Array<{
+    template_params?: unknown;
+    contact?: Pick<Contact, 'id' | 'phone' | 'wa_user_id'> | null;
+  }>,
+  messageParams?: SendTimeParams
+) {
+  return batch.map((r) => ({
+    // Contacto borrado: '' y la ruta lo falla por no ser alcanzable.
+    contact_id: r.contact?.id ?? '',
+    phone: r.contact?.phone ?? null,
+    wa_user_id: r.contact?.wa_user_id ?? null,
+    // Read back off the row rather than re-resolved, so this
+    // pass and any later resume send identical params.
+    params: Array.isArray(r.template_params)
+      ? (r.template_params as string[])
+      : [],
+    ...(messageParams ? { messageParams } : {}),
+  }));
+}
+
+/** Resultado de un contacto; un BSUID no tiene teléfono con que emparejar. */
+export function resultFor(results: BroadcastApiResult[], contactId: string) {
+  return results.find((r) => r.contact_id === contactId);
 }
 
 /** contactId → (customFieldId → value). */
@@ -572,17 +604,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       for (let i = 0; i < recipients.length; i += SEND_BATCH_SIZE) {
         const batch = recipients.slice(i, i + SEND_BATCH_SIZE);
 
-        const apiRecipients = batch
-          .filter((r) => r.contact?.phone)
-          .map((r) => ({
-            phone: r.contact!.phone as string,
-            // Read back off the row rather than re-resolved, so this
-            // pass and any later resume send identical params.
-            params: Array.isArray(r.template_params) ? r.template_params : [],
-            ...(messageParams ? { messageParams } : {}),
-          }));
-
-        if (apiRecipients.length === 0) continue;
+        const apiRecipients = toBatchRecipients(batch, messageParams);
 
         try {
           // Send the batch, waiting out a 429 rather than writing the
@@ -619,14 +641,11 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
             await sleep(retryIn);
           }
 
-          const resultsByPhone = new Map<string, BroadcastApiResult>();
-          for (const r of (data.results ?? []) as BroadcastApiResult[]) {
-            resultsByPhone.set(r.phone, r);
-          }
-
           for (const recipient of batch) {
-            const phone = recipient.contact?.phone;
-            const result = phone ? resultsByPhone.get(phone) : undefined;
+            const result = resultFor(
+              (data.results ?? []) as BroadcastApiResult[],
+              recipient.contact?.id ?? ''
+            );
 
             if (!result) {
               failedCount++;
@@ -634,7 +653,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
                 .from('broadcast_recipients')
                 .update({
                   status: 'failed',
-                  error_message: 'No phone number on contact',
+                  error_message: 'No result from broadcast API',
                 })
                 .eq('id', recipient.id);
               continue;

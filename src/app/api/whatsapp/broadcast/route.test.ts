@@ -25,6 +25,13 @@ const mocks = vi.hoisted(() => ({
   >(async () => {}),
   recordUsage: vi.fn(async () => {}),
   sendTemplateMessage: vi.fn(async () => ({ messageId: 'wamid.1' })),
+  mirror: vi.fn(async (..._args: unknown[]) => {}),
+  /** Contactos que la lectura RLS de `contacts` devuelve como propios. */
+  ownContacts: [] as string[],
+}));
+
+vi.mock('@/lib/whatsapp/broadcast-core', () => ({
+  mirrorBroadcastMessage: (...args: unknown[]) => mocks.mirror(...args),
 }));
 
 vi.mock('@/lib/auth/account', async (importOriginal) => ({
@@ -100,6 +107,7 @@ function supabaseMock({
       from: (table: string) => {
         const chain: Record<string, unknown> = {
           select: () => chain,
+          in: () => chain,
           eq: (col: string, val: unknown) => {
             if (table === 'broadcasts') seen.broadcastFilters.push([col, val]);
             return chain;
@@ -136,7 +144,11 @@ function supabaseMock({
           },
           // The head/count query of the outstanding-recipient lookup.
           then: (resolve: (r: unknown) => unknown) =>
-            resolve({ count: pending, error: countError }),
+            resolve(
+              table === 'contacts'
+                ? { data: mocks.ownContacts.map((id) => ({ id })), error: null }
+                : { count: pending, error: countError }
+            ),
         };
         return chain;
       },
@@ -179,6 +191,8 @@ beforeEach(() => {
   mocks.recordUsage.mockResolvedValue(undefined);
   mocks.sendTemplateMessage.mockReset();
   mocks.sendTemplateMessage.mockResolvedValue({ messageId: 'wamid.1' });
+  mocks.mirror.mockReset();
+  mocks.ownContacts = [];
 });
 
 /** The wizard's batch: ten of the campaign's recipients. */
@@ -415,5 +429,99 @@ describe('POST /api/whatsapp/broadcast — broadcast_recipients (fase 3 §4)', (
     expect(res.status).toBe(400);
     expect(mocks.assertQuota).not.toHaveBeenCalled();
     expect(mocks.recordUsage).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/whatsapp/broadcast — BSUID y espejo (#2083)', () => {
+  const BSUID = 'US.1349700000000001';
+  const base = { template_name: 'promo', template_language: 'en_US' };
+  const sendArgs = () =>
+    (
+      mocks.sendTemplateMessage.mock.calls as unknown as Record<
+        string,
+        unknown
+      >[][]
+    ).map((c) => c[0]);
+
+  it('contacto sin phone con BSUID sale por `recipient` y devuelve su contact_id', async () => {
+    const res = await post({
+      ...base,
+      recipients: [{ contact_id: 'c1', phone: null, wa_user_id: BSUID }],
+    });
+    const body = await res.json();
+    expect(sendArgs()).toHaveLength(1);
+    expect(sendArgs()[0].recipient).toBe(BSUID);
+    expect(sendArgs()[0].to).toBeUndefined();
+    expect(body.results[0]).toMatchObject({
+      contact_id: 'c1',
+      status: 'sent',
+      whatsapp_message_id: 'wamid.1',
+    });
+  });
+
+  it('con teléfono marcable manda por `to` aunque haya BSUID', async () => {
+    await post({
+      ...base,
+      recipients: [
+        { contact_id: 'c1', phone: '+15551110001', wa_user_id: BSUID },
+      ],
+    });
+    expect(sendArgs()[0].to).toBe('15551110001');
+    expect(sendArgs()[0].recipient).toBeUndefined();
+  });
+
+  it('sin phone ni BSUID falla sin llamar a Meta', async () => {
+    const res = await post({
+      ...base,
+      recipients: [{ contact_id: 'c1', phone: null, wa_user_id: null }],
+    });
+    const body = await res.json();
+    expect(body.results[0]).toMatchObject({
+      contact_id: 'c1',
+      status: 'failed',
+      error: 'No valid phone number or WhatsApp user id on contact',
+    });
+    expect(mocks.sendTemplateMessage).not.toHaveBeenCalled();
+  });
+
+  it('un envío aceptado de un contacto propio deja el espejo con el wamid y el usuario', async () => {
+    mocks.ownContacts = ['c1'];
+    await post({
+      ...base,
+      recipients: [
+        { contact_id: 'c1', phone: '+15551110001', params: ['Ana'] },
+      ],
+    });
+    expect(mocks.mirror).toHaveBeenCalledTimes(1);
+    expect(mocks.mirror.mock.calls[0][1]).toMatchObject({
+      accountId: 'acct-1',
+      contactId: 'c1',
+      whatsAppConfigId: 'cfg-1',
+      templateName: 'promo',
+      params: ['Ana'],
+      waMessageId: 'wamid.1',
+      senderId: 'user-1',
+    });
+  });
+
+  it('un contact_id ajeno se envía pero no recibe espejo', async () => {
+    mocks.ownContacts = [];
+    const res = await post({
+      ...base,
+      recipients: [{ contact_id: 'otra-cuenta', phone: '+15551110001' }],
+    });
+    expect((await res.json()).results[0].status).toBe('sent');
+    expect(mocks.mirror).not.toHaveBeenCalled();
+  });
+
+  it('si Meta rechaza no hay espejo', async () => {
+    mocks.ownContacts = ['c1'];
+    mocks.sendTemplateMessage.mockRejectedValue(new Error('Meta said no'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await post({
+      ...base,
+      recipients: [{ contact_id: 'c1', phone: '+15551110001' }],
+    });
+    expect(mocks.mirror).not.toHaveBeenCalled();
   });
 });

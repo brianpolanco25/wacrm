@@ -36,9 +36,13 @@ import {
   recipientAttempts,
   type ResolvedRecipient,
 } from '@/lib/whatsapp/recipient';
-import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
+import {
+  resolveTemplateRow,
+  templateContentText,
+} from '@/lib/whatsapp/template-body';
+import { findOrCreateConversationRow } from '@/lib/whatsapp/resolve-conversation';
 import type { MessageTemplate } from '@/types';
-import { findOrCreateContact } from '@/lib/api/v1/contacts';
+import { findOrCreateContact, resolveAuditUserId } from '@/lib/api/v1/contacts';
 import { emitWebhookEvent } from '@/lib/webhooks/emit';
 import { assertQuota, recordUsage } from '@/lib/billing/enforce';
 
@@ -93,6 +97,7 @@ export interface CreateBroadcastParams {
 
 interface PlannedRecipient {
   recipientRowId: string;
+  contactId: string;
   /** Teléfono o BSUID, ya resuelto (fase 6 §5). */
   target: ResolvedRecipient;
   params: string[];
@@ -109,6 +114,8 @@ export interface BroadcastPlan {
    * recipient row.
    */
   accountId: string;
+  /** Número por el que sale la difusión; sella la conversación del espejo. */
+  whatsAppConfigId: string;
   templateName: string;
   templateLanguage: string;
   phoneNumberId: string;
@@ -342,6 +349,7 @@ export async function createBroadcast(
       const r = byContact.get(row.contact_id)!;
       return {
         recipientRowId: row.recipient_id,
+        contactId: row.contact_id,
         target: r.target,
         params: r.params,
       };
@@ -351,6 +359,7 @@ export async function createBroadcast(
   return {
     broadcastId,
     accountId,
+    whatsAppConfigId: config.id,
     templateName,
     templateLanguage: resolvedTemplate.language,
     phoneNumberId: config.phone_number_id,
@@ -468,6 +477,15 @@ export async function deliverBroadcast(
           error_message: null,
         })
         .eq('id', recipient.recipientRowId);
+      await mirrorBroadcastMessage(db, {
+        accountId: plan.accountId,
+        contactId: recipient.contactId,
+        whatsAppConfigId: plan.whatsAppConfigId,
+        templateName: plan.templateName,
+        templateRow: plan.templateRow,
+        params: recipient.params,
+        waMessageId: sentMessageId,
+      });
     } else {
       await db
         .from('broadcast_recipients')
@@ -485,6 +503,69 @@ export async function deliverBroadcast(
   await recordUsage(plan.accountId, 'broadcast_recipients', sent);
 
   await finalizeBroadcastStatus(db, plan.broadcastId);
+}
+
+/**
+ * Deja en la conversación del contacto el mensaje de plantilla que Meta
+ * acaba de aceptar (la conversa la crea si no existe). Nunca lanza: el
+ * mensaje ya salió, un fallo del espejo no puede convertirlo en error.
+ * No cuenta `messages_out` ni emite `message.sent`: la difusión ya se
+ * cobra como `broadcast_recipients`.
+ *
+ * shortcut: `resolveAuditUserId` se lee por destinatario (1 lectura
+ * extra); resolverlo una vez por pasada si una campaña grande se nota lenta.
+ */
+export async function mirrorBroadcastMessage(
+  db: SupabaseClient,
+  input: {
+    accountId: string;
+    contactId: string;
+    whatsAppConfigId: string;
+    templateName: string;
+    templateRow: MessageTemplate | null;
+    params: string[];
+    waMessageId: string;
+    senderId?: string | null;
+  }
+): Promise<void> {
+  try {
+    const ownerUserId = await resolveAuditUserId(db, input.accountId);
+    const conversationId = await findOrCreateConversationRow(
+      db,
+      input.accountId,
+      input.contactId,
+      ownerUserId,
+      input.whatsAppConfigId
+    );
+    const text = templateContentText(input.templateRow, input.params);
+    const now = new Date().toISOString();
+    const { error: msgErr } = await db.from('messages').upsert(
+      {
+        conversation_id: conversationId,
+        sender_type: 'agent',
+        content_type: 'template',
+        content_text: text,
+        template_name: input.templateName,
+        message_id: input.waMessageId,
+        status: 'sent',
+        ...(input.senderId ? { sender_id: input.senderId } : {}),
+      },
+      { onConflict: 'conversation_id,message_id', ignoreDuplicates: true }
+    );
+    if (msgErr) throw new Error(msgErr.message);
+    const { error: convErr } = await db
+      .from('conversations')
+      .update({
+        last_message_text: text || '[template]',
+        last_message_at: now,
+        updated_at: now,
+      })
+      .eq('id', conversationId)
+      .eq('account_id', input.accountId);
+    if (convErr) throw new Error(convErr.message);
+  } catch (err) {
+    console.error('[broadcast-mirror] failed:', err);
+  }
 }
 
 /**
